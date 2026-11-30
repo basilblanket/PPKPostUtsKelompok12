@@ -413,7 +413,12 @@ function Home({ u, role, name }) {
             back={() => C(null)}
           />
         ) : role === "aslab" ? (
-          <LabsScreen u={u} labs={rows} open={C} />
+          <LabsScreen
+            u={u}
+            labs={rows}
+            archived={(list.data || []).filter((c) => c.archived)}
+            open={C}
+          />
         ) : (
           <>
             <Banner
@@ -502,34 +507,36 @@ function ClassView({ c, labs, u, role, name, back }) {
           (c.location ? " · " + c.location : "")
         }
       />
-      {(coords || c.graceMinutes !== undefined) && (
-        <Card>
-          <Text style={S.brand}>KETENTUAN PRESENSI</Text>
-          {coords && (
-            <Text style={S.small}>
-              📍 {c.latitude}, {c.longitude} · radius {c.radius} m
+      <Card>
+        <Text style={S.brand}>KETENTUAN PRESENSI & DENDA</Text>
+        <Text style={S.small}>
+          📍{" "}
+          {coords
+            ? `${c.latitude}, ${c.longitude} · radius ${c.radius} m`
+            : "Memakai lokasi fisik yang dipilih pada setiap sesi"}
+        </Text>
+        <Text style={S.small}>
+          ⏱ Toleransi keterlambatan {c.graceMinutes ?? DEFAULT_GRACE} menit ·
+          denda tetap {rupiah(c.fineAmount ?? DEFAULT_FINE)} per keterlambatan
+          {c.graceMinutes === undefined && c.fineAmount === undefined
+            ? " (nilai bawaan)"
+            : ""}
+        </Text>
+        {manager ? (
+          <Btn
+            tone="quiet"
+            title="Kelola informasi, lokasi, radius, toleransi & denda"
+            onPress={() => Ed(true)}
+          />
+        ) : (
+          staff && (
+            <Text style={[S.small, { fontSize: 12 }]}>
+              Toleransi dan nominal denda berlaku untuk semua sesi di
+              laboratorium ini dan diatur oleh Aslab.
             </Text>
-          )}
-          <Text style={S.small}>
-            ⏱ Toleransi keterlambatan {c.graceMinutes ?? DEFAULT_GRACE} menit ·
-            denda tetap {rupiah(c.fineAmount ?? DEFAULT_FINE)} per keterlambatan
-          </Text>
-          {manager && (
-            <Btn
-              tone="quiet"
-              title="Kelola informasi, lokasi, radius & kebijakan"
-              onPress={() => Ed(true)}
-            />
-          )}
-        </Card>
-      )}
-      {manager && !coords && c.graceMinutes === undefined && (
-        <Btn
-          tone="quiet"
-          title="Atur lokasi, radius & kebijakan keterlambatan"
-          onPress={() => Ed(true)}
-        />
-      )}
+          )
+        )}
+      </Card>
       <Text style={S.brand}>JADWAL PRAKTIKUM</Text>
       <Live v={list}>
         {rows.map((x) => (
@@ -607,6 +614,12 @@ function Editor({ c, s, save }) {
         onChange={D}
         minimumDate={local(Timestamp.now()).slice(0, 10)}
       />
+      <Text style={S.small}>
+        Jam ini adalah waktu mulai sesi. Presensi setelah{" "}
+        {c?.graceMinutes ?? DEFAULT_GRACE} menit dari jam mulai dihitung
+        terlambat dan dikenai denda {rupiah(c?.fineAmount ?? DEFAULT_FINE)}{" "}
+        (diatur Aslab di pengaturan laboratorium).
+      </Text>
       <Btn
         title="Simpan jadwal"
         onPress={act(async () => {

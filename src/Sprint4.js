@@ -979,7 +979,7 @@ export function MembersPanel({ c, labs, manage }) {
 }
 
 /* ---------- daftar laboratorium Aslab ---------- */
-export function LabsScreen({ u, labs, open }) {
+export function LabsScreen({ u, labs, archived = [], open }) {
   const [mode, Mo] = useState(null),
     [course, Co] = useState("semua");
   const courses = [...new Set(labs.map((l) => l.course || "Tanpa mata kuliah"))];
@@ -1062,6 +1062,31 @@ export function LabsScreen({ u, labs, open }) {
           </Text>
         </Pressable>
       ))}
+      <Fold title={`Arsip laboratorium (${archived.length})`}>
+        {!archived.length && <Note>Tidak ada laboratorium yang diarsipkan.</Note>}
+        {archived.map((l) => (
+          <View
+            key={l.id}
+            style={{ borderBottomWidth: 1, borderColor: border, paddingBottom: 10, gap: 4 }}
+          >
+            <Text style={S.brand}>{(l.course || "TANPA MATA KULIAH").toUpperCase()}</Text>
+            <Text style={{ fontWeight: "700" }}>{l.title}</Text>
+            <Text style={S.small}>
+              {l.members.length} praktikan · {(l.aspraks || []).length} asprak ·
+              jadwal, presensi, dan denda tetap tersimpan
+            </Text>
+            <Btn
+              tone="quiet"
+              title="Pulihkan laboratorium"
+              onPress={() =>
+                confirm(`Pulihkan ${l.title}? Lab kembali aktif beserta jadwalnya.`, () =>
+                  updateDoc(doc(db, "classes", l.id), { archived: false }),
+                )
+              }
+            />
+          </View>
+        ))}
+      </Fold>
     </>
   );
 }
@@ -1291,8 +1316,15 @@ export function FinesScreen({ u }) {
     [paying, Pay] = useState(null),
     [channels, Ch] = useState(null);
   async function choose(f) {
-    Pay(paying === f.id ? null : f.id);
-    if (!channels) Ch((await callBackend("paymentChannels", {})).channels);
+    if (paying === f.id) return Pay(null);
+    Pay(f.id);
+    if (!channels)
+      try {
+        Ch((await callBackend("paymentChannels", {})).channels);
+      } catch (e) {
+        Pay(null);
+        throw e;
+      }
   }
   const list = (fines.rows || []).sort((a, b) => ms(b.created) - ms(a.created));
   const history = (payments.rows || []).sort(

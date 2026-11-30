@@ -44,7 +44,9 @@ service cloud.firestore {
    allow read: if signed() && ((aslab() && resource.data.owner==uid()) || (staff() && (resource.data.owner==uid() || uid() in resource.data.get('aspraks',[]))) || uid() in resource.data.members);
    allow create: if aslab() && validClass(request.resource.data) && request.resource.data.owner==uid() && request.resource.data.members==[] && request.resource.data.get('aspraks',[])==[] && !request.resource.data.archived;
    // Distribusi praktikan/asprak dan konfigurasi lab hanya oleh Aslab pemilik.
-   allow update: if manager() && validClass(request.resource.data) && request.resource.data.owner==uid();
+   allow update: if (manager() && validClass(request.resource.data) && request.resource.data.owner==uid()) ||
+     // Aslab pemilik memulihkan lab yang diarsipkan (hanya field archived).
+     (aslab() && resource.data.owner==uid() && resource.data.archived==true && request.resource.data.archived==false && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['archived']));
    match /sessions/{s}{
     function session(){return get(/databases/$(db)/documents/classes/$(c)/sessions/$(s)).data;}
     function validSession(d){return d.keys().hasOnly(['title','at','status','labId','radius','classId','classTitle']) && validText(d.title,100) && d.at is timestamp && (!('radius' in d) || (d.radius is number && d.radius>=10 && d.radius<=1000)) && (!('classId' in d) || d.classId==c) && (!('classTitle' in d) || validText(d.classTitle,100)) && d.status in ['terjadwal','terbuka','ditutup','diarsipkan'];}
