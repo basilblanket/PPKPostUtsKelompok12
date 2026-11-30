@@ -2,7 +2,7 @@ const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret, defineString } = require("firebase-functions/params");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
-const { validId } = require("./domain.cjs");
+const { validId, canManageSessions } = require("./domain.cjs");
 const token = defineSecret("AI_TOKEN");
 const endpoint = defineString("AI_URL", { default: "" });
 const model = defineString("AI_MODEL", { default: "" });
@@ -94,12 +94,8 @@ exports.retryClassification = onCall(
     const { classId, sessionId, uid } = req.data;
     const db = getFirestore(),
       cls = await db.doc(`classes/${validId(classId)}`).get();
-    if (
-      !req.auth.token.asisten ||
-      cls.data()?.owner !== req.auth.uid ||
-      cls.data()?.archived
-    )
-      throw new HttpsError("permission-denied", "Hanya asisten pengelola.");
+    if (!canManageSessions(req.auth.token, req.auth.uid, cls.data()))
+      throw new HttpsError("permission-denied", "Hanya Asprak/Aslab lab ini.");
     const ref = db.doc(
       `classes/${classId}/sessions/${validId(sessionId)}/records/${validId(uid)}`,
     );

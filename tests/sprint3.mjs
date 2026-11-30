@@ -79,7 +79,8 @@ async function client(name, staff = false) {
     )
   ).user;
   if (staff) {
-    await adminAuth().setCustomUserClaims(u.uid, { asisten: true });
+    // Sprint 4: pembuat lab & pengelola distribusi adalah Aslab.
+    await adminAuth().setCustomUserClaims(u.uid, { aslab: true });
     await u.getIdToken(true);
   }
   const db = getFirestore(app);

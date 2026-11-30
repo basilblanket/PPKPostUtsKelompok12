@@ -7,8 +7,15 @@ const envFile = path.join(root, ".env.server");
 if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 const { getAuth } = require("firebase-admin/auth");
 const { db, projectId, emulator } = require("./admin.cjs");
-const { attendSession } = require("./attendance.cjs");
+const { attendSession, manualAttendance } = require("./attendance.cjs");
 const { classifyLeave, retryClassification } = require("./ai.cjs");
+const {
+  paymentChannels,
+  createPayment,
+  checkPayment,
+  handleCallback,
+} = require("./payments.cjs");
+const { lookupUsers } = require("./users.cjs");
 const {
   sessionNotifications,
   leaveNotifications,
@@ -20,7 +27,25 @@ const allowed = new Set(
     "http://localhost:8082,http://127.0.0.1:8082,http://localhost:8083"
   ).split(","),
 );
-const handlers = { attendSession, retryClassification };
+const handlers = {
+  attendSession,
+  manualAttendance,
+  retryClassification,
+  paymentChannels,
+  createPayment,
+  checkPayment,
+  lookupUsers,
+};
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 16384) throw Error("Permintaan terlalu besar.");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
 const server = http.createServer(async (req, res) => {
   const origin = req.headers.origin;
   if (origin && !allowed.has(origin)) {
@@ -46,6 +71,21 @@ const server = http.createServer(async (req, res) => {
         mode: emulator ? "emulator" : "firebase-online",
       }),
     );
+    return;
+  }
+  // Callback Tripay (server-to-server, tanpa token Firebase). Keaslian
+  // diperiksa lewat X-Callback-Signature dan API detail transaksi Tripay.
+  if (req.url === "/tripay/callback" && req.method === "POST") {
+    res.setHeader("Content-Type", "application/json");
+    try {
+      const out = await handleCallback(await readBody(req), req.headers);
+      res.writeHead(out.code);
+      res.end(JSON.stringify(out.body));
+    } catch (e) {
+      console.error("Callback Tripay gagal:", e.message);
+      res.writeHead(500);
+      res.end(JSON.stringify({ success: false, message: "Gagal memproses callback." }));
+    }
     return;
   }
   const handler = handlers[req.url?.slice(1)];
@@ -81,12 +121,7 @@ const server = http.createServer(async (req, res) => {
       );
       return;
     }
-    let body = "";
-    for await (const chunk of req) {
-      body += chunk;
-      if (Buffer.byteLength(body) > 16384)
-        throw Error("Permintaan terlalu besar.");
-    }
+    const body = await readBody(req);
     let data;
     try {
       data = JSON.parse(body);

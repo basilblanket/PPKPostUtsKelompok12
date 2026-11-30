@@ -12,8 +12,13 @@ async function main() {
   initializeApp({ projectId: "demo-praktikum" });
   const db = getFirestore();
   const auth = getAuth();
-  for (const uid of ["asisten", "praktikan"]) {
-    const name = uid === "asisten" ? "Asisten Demo" : "Praktikan Demo";
+  for (const uid of ["asisten", "praktikan", "aslab"]) {
+    const name =
+      uid === "asisten"
+        ? "Asprak Demo"
+        : uid === "aslab"
+          ? "Aslab Demo"
+          : "Praktikan Demo";
     try {
       await auth.getUser(uid);
     } catch (error) {
@@ -26,6 +31,7 @@ async function main() {
     }
     if (uid === "asisten")
       await auth.setCustomUserClaims(uid, { asisten: true });
+    if (uid === "aslab") await auth.setCustomUserClaims(uid, { aslab: true });
     const profile = db.doc("profiles/" + uid);
     if (!(await profile.get()).exists) await profile.create({ name });
   }
@@ -34,6 +40,23 @@ async function main() {
     await cls.create({
       title: "Pemrograman Mobile · Kelas A",
       owner: "asisten",
+      members: ["praktikan"],
+      archived: false,
+    });
+  // Laboratorium Sprint 4 milik Aslab, asprak & praktikan sudah didistribusikan.
+  const s4 = db.doc("classes/pm-lab-a");
+  if (!(await s4.get()).exists)
+    await s4.create({
+      title: "Lab Pemrograman Mobile A",
+      course: "Pemrograman Mobile",
+      location: "Gedung Informatika",
+      ...(({ latitude, longitude, radius }) => ({ latitude, longitude, radius }))(
+        require("../config/laboratorium.json"),
+      ),
+      graceMinutes: 15,
+      fineAmount: 10000,
+      owner: "aslab",
+      aspraks: ["asisten"],
       members: ["praktikan"],
       archived: false,
     });

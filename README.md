@@ -1,6 +1,6 @@
 # Ruang Praktikum — PPKPostUtsKelompok12
 
-Aplikasi React Native / Expo SDK 54 untuk Sprint 1–3. Firebase Authentication menjadi sumber identitas dan Cloud Firestore menjadi penyimpanan bersama. UI web, Android, dan iOS berasal dari proyek yang sama.
+Aplikasi React Native / Expo SDK 54 untuk Sprint 1–4. Firebase Authentication menjadi sumber identitas dan Cloud Firestore menjadi penyimpanan bersama. UI web, Android, dan iOS berasal dari proyek yang sama.
 
 ## Jalankan Firebase online tanpa Blaze
 
@@ -53,6 +53,49 @@ Buka http://localhost:8083. Akun emulator `asisten@demo.test` dan `praktikan@dem
 
 Backend lokal mengamati perubahan Firestore dan menyimpan checkpoint untuk melanjutkan pengamatan setelah restart. Ini untuk demo dengan backend tetap menyala; perubahan bolak-balik saat backend mati dapat tidak teramati. Untuk deployment yang harus menangkap setiap event, gunakan Cloud Functions atau backend hosted dengan antrean event. GPS berasal dari perangkat dan bukan jaminan anti-pemalsuan mutlak.
 
+## Sprint 4 — Aslab, Asprak, denda & Tripay
+
+### Peran
+
+| Peran | Custom claim | Kewenangan |
+|---|---|---|
+| Aslab | `aslab: true` | Membuat & mengelola laboratorium (nama, mata kuliah, lokasi, koordinat, radius, toleransi, denda), bulk/single insert lab, praktikan, dan asprak, memindahkan praktikan antar-lab, dashboard, riwayat keuangan. |
+| Asprak | `asisten: true` | Melihat lab/kelas yang menugaskannya, membuat/mengubah jadwal sesi, membuka/menutup sesi, memantau rekap, mencatat hadir manual, memutuskan izin. Tidak dapat mengubah distribusi maupun konfigurasi lab. |
+| Praktikan | — | Presensi, izin, tagihan denda, pembayaran, riwayat pembayaran. |
+
+Tetapkan peran: `node functions/grant.cjs ppkpostutskelompok12 UID aslab` (atau `asprak` / `praktikan`), lalu keluar-masuk aplikasi. Kelas lama yang dibuat asisten sebelum Sprint 4 tetap bisa dikelola sesinya oleh asisten tersebut. Agar Aslab dapat mengubah distribusinya, buat ulang lewat menu Laboratorium atau ubah field `owner` kelas tersebut ke UID Aslab melalui Firebase Console.
+
+### Manajemen laboratorium (Aslab)
+
+Tab **Laboratorium**:
+
+- **+ Tambah lab**: single insert, termasuk cakupan lokasi (radius), batas keterlambatan (toleransi menit), dan nominal denda tetap.
+- **Bulk insert lab**: isi satu mata kuliah, unduh `template-bulk-laboratorium.csv`, unggah atau tempel CSV. Setiap baris menjadi kartu di daftar scroll yang dapat **Terima/Tolak**, diubah, dan dilengkapi (kolom kosong/invalid ditandai merah) sebelum disimpan.
+- **Bulk insert praktikan** dan **Bulk insert asprak**: dua fitur terpisah dengan template sendiri (`email_atau_uid,laboratorium`). Akun diperiksa ke Firebase Auth lewat backend (`lookupUsers`). Setiap baris menampilkan status: tidak ditemukan, peran salah, profil kosong, sudah terdaftar, atau "akan dipindah". Praktikan hanya berada di satu lab per mata kuliah.
+- Di detail lab: **Kelola informasi** (nama, lokasi, koordinat, radius, toleransi, denda), daftar praktikan/asprak, single insert, keluarkan, dan **Pindahkan ke lab lain**. Jadwal tidak ikut dipindah.
+
+Tab **Dashboard**: filter Hari ini / Minggu ini / Bulan ini; jumlah lab & praktikan; status setiap lab (berlangsung/terjadwal) dengan lokasi dan waktu; jadwal berlangsung dan akan datang; riwayat sesi selesai dengan rekap hadir/terlambat/izin; riwayat keuangan denda (tagihan dibuat, pembayaran berhasil, belum lunas). Semua data berasal dari Firestore secara real-time.
+
+### Keterlambatan & denda
+
+- Backend menghitung `waktu presensi − (mulai sesi + toleransi)`. Presensi **sebelum atau tepat** pada akhir toleransi = tepat waktu; setelahnya = terlambat.
+- Keterlambatan membuat tepat satu dokumen `fines/{classId}_{sessionId}_{uid}` di transaksi yang sama dengan catatan presensi (`tx.create`, sehingga tidak bisa ganda). Tagihan menyimpan UID, sesi, dan path catatan presensi.
+- Pembayaran hanya mengubah `fines`/`payments`, tidak pernah mengubah catatan kehadiran.
+- Izin yang diterima tetap `kind: "izin"` dan ditampilkan "izin (tidak hadir)". Karena satu sesi hanya boleh punya satu catatan, praktikan berizin tidak bisa presensi atau didenda. Rules melarang keputusan izin mengubah jenis catatan.
+- Asprak dapat **Tandai hadir manual** (misalnya GPS rusak). Keterlambatan dan denda tetap dihitung.
+
+### Tripay Sandbox
+
+1. Di akun Tripay, buka mode **Sandbox/Simulator** → Merchant → API & Callback. Salin ke `.env.server`:
+   `TRIPAY_MERCHANT_CODE=T....`, `TRIPAY_API_KEY=DEV-...`, `TRIPAY_PRIVATE_KEY=...`. Biarkan `TRIPAY_IS_PRODUCTION=false`. Key tidak pernah masuk aplikasi.
+2. Jalankan backend (`npm run backend`). Agar callback dapat dijangkau Tripay, buka tunnel HTTPS, misalnya `npx cloudflared tunnel --url http://localhost:8787` atau `ngrok http 8787`.
+3. Isi **URL Callback** di merchant Sandbox Tripay, atau isi `TRIPAY_CALLBACK_URL` di `.env.server`, dengan `https://<alamat-tunnel>/tripay/callback`. Setelah mengubah `.env.server`, mulai ulang backend.
+4. Praktikan membuka tab **Tagihan** → **Bayar via Tripay**, lalu memilih metode pembayaran. Daftarnya diambil backend dari Tripay (`paymentChannels`). Backend membuat transaksi closed payment (`createPayment`, signature HMAC-SHA256 `merchant_code + merchant_ref + amount`), lalu membuka `checkout_url` Tripay. Di Sandbox, selesaikan pembayaran lewat menu **Simulator** pada dashboard Tripay.
+5. Callback diverifikasi dengan header `X-Callback-Signature` (HMAC-SHA256 raw body dengan private key). Setelah itu backend **memeriksa ulang ke API detail transaksi Tripay** sebelum mengubah status `pending`/`success`/`failed`, menandai tagihan `lunas`, dan mengirim notifikasi. Tombol **Periksa status pembayaran** juga memanggil backend (`checkPayment`) yang bertanya langsung ke Tripay, misalnya saat tunnel belum aktif.
+6. Notifikasi dikirim saat tagihan dibuat, transaksi menunggu pembayaran, pembayaran berhasil, dan pembayaran kedaluwarsa atau gagal. Riwayat pembayaran tersimpan di `payments`.
+
+Alternatif Blaze: deploy function `tripayCallback`, lalu set secret `TRIPAY_API_KEY` dan `TRIPAY_PRIVATE_KEY`.
+
 ## AI pengajar
 
 Isi **hanya** `.env.server` untuk backend laptop, lalu mulai ulang backend:
@@ -84,7 +127,9 @@ Opsional jika memilih Blaze: isi parameter AI dan VAPID di `functions/.env.PROJE
 
 - `profiles/{uid}`: nama; peran berasal dari custom claims Auth.
 - `labs/{labId}`: nama, koordinat, radius, pemilik, status arsip.
-- `classes/{classId}`: judul, pemilik, anggota, arsip.
+- `classes/{classId}`: laboratorium praktikum. Berisi judul, mata kuliah, pemilik (Aslab), `members` (praktikan), `aspraks`, lokasi, koordinat, radius, `graceMinutes`, `fineAmount`, dan arsip.
+- `fines/{classId_sessionId_uid}`: tagihan denda keterlambatan (hanya ditulis backend).
+- `payments/{orderId}`: transaksi Tripay dan status `pending/success/failed` (hanya ditulis backend).
 - `classes/{classId}/sessions/{sessionId}`: judul, Timestamp jadwal, status, `labId`.
 - `…/records/{uid}`: presensi dengan lokasi/jarak atau izin dengan alasan/klasifikasi/keputusan.
 - `profiles/{uid}/devices/{id}`: registrasi push perangkat, hanya pemilik yang mengakses.

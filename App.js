@@ -30,6 +30,8 @@ import {
   arrayRemove,
   serverTimestamp,
   Timestamp,
+  getDoc,
+  deleteField,
 } from "firebase/firestore";
 import { auth, db, configured } from "./client";
 import SchedulePicker from "./SchedulePicker";
@@ -40,6 +42,15 @@ import {
   LabPicker,
   NotificationsPanel,
 } from "./src/Sprint3";
+import {
+  Dashboard,
+  LabsScreen,
+  LabForm,
+  MembersPanel,
+  FinesScreen,
+  DEFAULT_GRACE,
+  DEFAULT_FINE,
+} from "./src/Sprint4";
 import LocalDemo from "./src/LocalDemo";
 import { disablePush } from "./src/notifications";
 import { callBackend } from "./src/backend";
@@ -51,293 +62,29 @@ import {
   DMSans_700Bold,
 } from "@expo-google-fonts/dm-sans";
 
-function Text({ style, ...props }) {
-  const flat = StyleSheet.flatten(style) || {};
-  const weight =
-    Number(flat.fontWeight) || (flat.fontWeight === "bold" ? 700 : 400);
-  const fontFamily =
-    weight >= 700
-      ? "DMSans_700Bold"
-      : weight >= 500
-        ? "DMSans_600SemiBold"
-        : "DMSans_400Regular";
-  return (
-    <NativeText
-      {...props}
-      style={[
-        { color: "#24324c" },
-        style,
-        { fontFamily, fontWeight: "normal" },
-      ]}
-    />
-  );
-}
-const ink = "#24324c",
-  teal = "#5146c8",
-  muted = "#68758c",
-  border = "#e3e7f0";
-const S = StyleSheet.create({
-  page: {
-    flex: 1,
-    backgroundColor: "#f5f6fb",
-    paddingTop: StatusBar.currentHeight || 0,
-  },
-  body: {
-    paddingHorizontal: 20,
-    paddingVertical: 28,
-    gap: 16,
-    width: "100%",
-    maxWidth: 1020,
-    alignSelf: "center",
-    paddingBottom: 64,
-  },
-  brand: { fontWeight: "700", fontSize: 12, letterSpacing: 1.5, color: teal },
-  title: { fontWeight: "800", fontSize: 30, color: ink, letterSpacing: -1 },
-  card: {
-    padding: 24,
-    borderRadius: 20,
-    backgroundColor: "#fff",
-    gap: 16,
-    borderWidth: 1,
-    borderColor: border,
-    shadowColor: "#313650",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.035,
-    shadowRadius: 16,
-    elevation: 1,
-  },
-  row: { flexDirection: "row", alignItems: "center", gap: 12 },
-  small: { color: muted, fontSize: 14, lineHeight: 21 },
-  input: {
-    borderWidth: 1,
-    borderColor: "#d7ddea",
-    borderRadius: 14,
-    minHeight: 52,
-    fontFamily: "DMSans_400Regular",
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: ink,
-    backgroundColor: "#fafbfe",
-  },
-  hero: {
-    overflow: "hidden",
-    padding: 28,
-    borderRadius: 24,
-    backgroundColor: "#292650",
-    gap: 10,
-  },
-  heroTitle: {
-    fontWeight: "800",
-    fontSize: 29,
-    color: "#fff",
-    letterSpacing: -0.6,
-    lineHeight: 37,
-  },
-  heroSub: { color: "#dcdef4", fontSize: 15, lineHeight: 23 },
-});
-function Btn({ title, onPress, tone = "primary" }) {
-  const [busy, setBusy] = useState(false);
-  const submitting = useRef(false);
-  async function handlePress() {
-    if (submitting.current) return;
-    submitting.current = true;
-    setBusy(true);
-    try {
-      await onPress();
-    } finally {
-      submitting.current = false;
-      setBusy(false);
-    }
-  }
-  const quiet = tone === "quiet",
-    danger = tone === "danger";
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={handlePress}
-      disabled={busy}
-      accessibilityState={{ disabled: busy, busy }}
-      style={({ pressed }) => ({
-        backgroundColor: quiet ? "transparent" : danger ? "#fff2ee" : teal,
-        borderRadius: 14,
-        minHeight: 52,
-        borderWidth: quiet ? 0 : 1,
-        borderColor: danger ? "#f3dcd5" : "#5146c8",
-        transform: [{ scale: pressed ? 0.985 : 1 }],
-        paddingHorizontal: quiet ? 4 : 17,
-        paddingVertical: 10,
-        alignSelf: quiet ? "flex-start" : "stretch",
-        justifyContent: "center",
-        alignItems: "center",
-        opacity: busy || pressed ? 0.72 : 1,
-      })}
-    >
-      <Text
-        style={{
-          fontWeight: "700",
-          fontSize: 15,
-          color: quiet ? teal : danger ? "#963b31" : "white",
-        }}
-      >
-        {busy ? "Memproses…" : title}
-      </Text>
-    </Pressable>
-  );
-}
-function Input({ label, ...props }) {
-  const [focused, setFocus] = useState(false);
-  return (
-    <View style={{ gap: 7 }}>
-      <Text style={{ fontSize: 14, fontWeight: "600", color: ink }}>
-        {label}
-      </Text>
-      <TextInput
-        accessibilityLabel={label}
-        autoCapitalize="none"
-        placeholderTextColor="#718482"
-        onFocus={() => setFocus(true)}
-        onBlur={() => setFocus(false)}
-        style={[
-          S.input,
-          focused && { borderColor: teal },
-          props.multiline && { minHeight: 96, textAlignVertical: "top" },
-        ]}
-        {...props}
-      />
-    </View>
-  );
-}
-function Card({ children }) {
-  const compact = useWindowDimensions().width < 600;
-  return (
-    <View
-      style={[S.card, compact && { padding: 20, borderRadius: 20, gap: 16 }]}
-    >
-      {children}
-    </View>
-  );
-}
-function Badge({ value }) {
-  const colors = {
-    terbuka: ["#d6f1df", "#195a39"],
-    diterima: ["#d6f1df", "#195a39"],
-    menunggu: ["#fff2ca", "#77570a"],
-    ditolak: ["#ffebe7", "#873c35"],
-    terjadwal: ["#eeebff", "#5146aa"],
-    ditutup: ["#edf0f6", "#58657b"],
-    Asisten: ["#eeebff", "#5146aa"],
-    Praktikan: ["#e5f3ef", "#25654f"],
-  };
-  const [bg, fg] = colors[value] || ["#e8eeed", "#405955"];
-  return (
-    <View
-      style={{
-        alignSelf: "flex-start",
-        backgroundColor: bg,
-        borderRadius: 20,
-        paddingHorizontal: 11,
-        paddingVertical: 5,
-      }}
-    >
-      <Text style={{ color: fg, fontSize: 12, fontWeight: "700" }}>
-        {value.charAt(0).toUpperCase() + value.slice(1)}
-      </Text>
-    </View>
-  );
-}
-function Banner({ title, detail, tag, status }) {
-  return (
-    <View style={S.hero}>
-      <View
-        pointerEvents="none"
-        accessibilityElementsHidden
-        style={{
-          position: "absolute",
-          right: -35,
-          top: -65,
-          width: 190,
-          height: 190,
-          borderRadius: 100,
-          borderWidth: 32,
-          borderColor: "#3a3568",
-        }}
-      />
-      {tag && (
-        <Text
-          style={{
-            color: "#c6c0ff",
-            fontWeight: "700",
-            letterSpacing: 1.3,
-            fontSize: 12,
-          }}
-        >
-          {tag}
-        </Text>
-      )}
-      <Text accessibilityRole="header" style={S.heroTitle}>
-        {title}
-      </Text>
-      {detail && <Text style={S.heroSub}>{detail}</Text>}
-      {status && <Badge value={status} />}
-    </View>
-  );
-}
-function Entry({ title, detail, status, onPress }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [
-        S.card,
-        S.row,
-        { padding: 18, backgroundColor: pressed ? "#f2f0ff" : "white" },
-      ]}
-    >
-      <View
-        style={{ backgroundColor: "#efedff", borderRadius: 16, padding: 14 }}
-      >
-        <Text style={{ color: teal, fontSize: 20, fontWeight: "700" }}>
-          {status ? "◷" : "▦"}
-        </Text>
-      </View>
-      <View style={{ flex: 1, minWidth: 0, gap: 7 }}>
-        <Text style={{ fontSize: 18, color: ink, fontWeight: "700" }}>
-          {title}
-        </Text>
-        <Text style={S.small}>{detail}</Text>
-        {status && <Badge value={status} />}
-      </View>
-      <Text style={{ color: teal, fontSize: 24 }}>›</Text>
-    </Pressable>
-  );
-}
-function Fold({ title, children }) {
-  const [open, set] = useState(false);
-  return (
-    <Card>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        style={[S.row, { minHeight: 40 }]}
-        onPress={() => set(!open)}
-      >
-        <Text style={{ flex: 1, fontWeight: "700", color: ink, fontSize: 17 }}>
-          {title}
-        </Text>
-        <Text style={{ color: teal, fontSize: 21 }}>{open ? "−" : "+"}</Text>
-      </Pressable>
-      {open && children}
-    </Card>
-  );
-}
-function Note({ children }) {
-  return (
-    <View style={{ backgroundColor: "#edf0f8", borderRadius: 12, padding: 14 }}>
-      <Text style={S.small}>{children}</Text>
-    </View>
-  );
-}
+import {
+  Text,
+  ink,
+  teal,
+  muted,
+  border,
+  S,
+  Btn,
+  Input,
+  Card,
+  Badge,
+  Banner,
+  Entry,
+  Fold,
+  Note,
+  act,
+  confirm,
+  required,
+  useLive,
+  Live,
+  fmt,
+  rupiah,
+} from "./src/ui";
 function LoginArt() {
   return (
     <View
@@ -366,73 +113,6 @@ function LoginArt() {
         />
       ))}
     </View>
-  );
-}
-function act(fn) {
-  return async () => {
-    try {
-      await fn();
-    } catch (e) {
-      const codes = {
-        "auth/invalid-credential": "Email atau kata sandi salah.",
-        "auth/email-already-in-use": "Email sudah terdaftar.",
-        "permission-denied": "Akses ditolak atau status data sudah berubah.",
-        "auth/network-request-failed": "Gagal terhubung. Periksa koneksi.",
-      };
-      if (typeof document !== "undefined")
-        return window.alert(codes[e.code] || e.message);
-      Alert.alert("Tidak dapat menyimpan", codes[e.code] || e.message);
-    }
-  };
-}
-const confirm = confirmAction;
-function required(v, n) {
-  if (!v.trim() || v.trim().length > n)
-    throw Error("Isi teks 1–" + n + " karakter.");
-  return v.trim();
-}
-function useLive(ref, key, single = false) {
-  const [state, put] = useState({});
-  useEffect(() => {
-    let active = true;
-    const off = onSnapshot(
-      ref(),
-      { includeMetadataChanges: true },
-      (snap) => {
-        if (active)
-          put({
-            key,
-            data: single
-              ? snap.exists()
-                ? { ...snap.data(), id: snap.id }
-                : null
-              : snap.docs.map((d) => ({ ...d.data(), id: d.id })),
-            cache: snap.metadata.fromCache,
-            pending: snap.metadata.hasPendingWrites,
-          });
-      },
-      (e) => active && put({ key, error: e.message }),
-    );
-    return () => {
-      active = false;
-      off();
-    };
-  }, [key]);
-  return state.key === key ? state : {};
-}
-function Live({ v, children }) {
-  if (v.error)
-    return <Text accessibilityRole="alert">Gagal memuat: {v.error}</Text>;
-  if (v.data === undefined) return <Text>Memuat data…</Text>;
-  return (
-    <>
-      {v.pending ? (
-        <Text>Mengirim perubahan…</Text>
-      ) : v.cache ? (
-        <Text>Menunggu koneksi ke server…</Text>
-      ) : null}
-      {children}
-    </>
   );
 }
 function Login() {
@@ -507,14 +187,24 @@ function Login() {
     </View>
   );
 }
+// Peran dari custom claims: aslab (pengelola lab), asisten (asprak), praktikan.
+const ROLE_LABEL = { aslab: "Aslab", asprak: "Asprak", praktikan: "Praktikan" };
 function Account({ u }) {
   const profile = useLive(() => doc(db, "profiles", u.uid), u.uid, true),
     [name, N] = useState(""),
     [role, R] = useState(null),
     [error, E] = useState("");
   useEffect(() => {
-    u.getIdTokenResult()
-      .then((r) => R(r.claims.asisten === true))
+    u.getIdTokenResult(true)
+      .then((r) =>
+        R(
+          r.claims.aslab === true
+            ? "aslab"
+            : r.claims.asisten === true
+              ? "asprak"
+              : "praktikan",
+        ),
+      )
       .catch((e) => E(e.message));
   }, [u]);
   return (
@@ -534,12 +224,11 @@ function Account({ u }) {
         ]}
       >
         <View style={{ flex: 1, gap: 4 }}>
-          <Badge
-            value={
-              role === null ? "Memuat peran" : role ? "Asisten" : "Praktikan"
-            }
-          />
-          <Text style={S.small}>{u.email}</Text>
+          <Badge value={role === null ? "Memuat peran" : ROLE_LABEL[role]} />
+          <Text style={S.small}>
+            {profile.data?.name ? profile.data.name + " · " : ""}
+            {u.email}
+          </Text>
         </View>
         <Btn
           tone="quiet"
@@ -553,7 +242,7 @@ function Account({ u }) {
       {error ? <Text>{error}</Text> : null}
       <Live v={profile}>
         {profile.data ? (
-          role !== null && <Home u={u} staff={role} name={profile.data.name} />
+          role !== null && <Home u={u} role={role} name={profile.data.name} />
         ) : (
           <Card>
             <Input label="Nama lengkap" value={name} onChangeText={N} />
@@ -571,107 +260,212 @@ function Account({ u }) {
     </>
   );
 }
-function Home({ u, staff, name }) {
-  const [page, Page] = useState("classes");
-  const [cid, C] = useState(null),
-    [title, T] = useState("");
-  const list = useLive(
-    () =>
-      query(
-        collection(db, "classes"),
-        staff
-          ? where("owner", "==", u.uid)
-          : where("members", "array-contains", u.uid),
+// Daftar laboratorium/kelas sesuai peran. Asprak melihat lab yang
+// menugaskannya serta kelas lama yang ia buat sebelum Sprint 4.
+function useClasses(u, role) {
+  const [state, put] = useState({});
+  const key = u.uid + role;
+  useEffect(() => {
+    const col = collection(db, "classes");
+    const queries =
+      role === "aslab"
+        ? [query(col, where("owner", "==", u.uid))]
+        : role === "asprak"
+          ? [
+              query(col, where("aspraks", "array-contains", u.uid)),
+              query(col, where("owner", "==", u.uid)),
+            ]
+          : [query(col, where("members", "array-contains", u.uid))];
+    const parts = queries.map(() => null);
+    let failed = null;
+    const emit = () =>
+      put(
+        failed
+          ? { key, error: failed }
+          : parts.every(Boolean)
+            ? {
+                key,
+                data: [
+                  ...new Map(
+                    parts.flat().map((c) => [c.id, c]),
+                  ).values(),
+                ],
+                cache: false,
+              }
+            : { key },
+      );
+    const offs = queries.map((q, i) =>
+      onSnapshot(
+        q,
+        (snap) => {
+          parts[i] = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+          emit();
+        },
+        (e) => {
+          failed = e.message;
+          emit();
+        },
       ),
-    u.uid + staff,
+    );
+    return () => offs.forEach((o) => o());
+  }, [key]);
+  return state.key === key ? state : {};
+}
+function Tabs({ value, onChange, items }) {
+  return (
+    <View
+      accessibilityRole="tablist"
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 6,
+        backgroundColor: "#eceef7",
+        borderRadius: 16,
+        padding: 5,
+      }}
+    >
+      {items.map(([v, label]) => (
+        <Pressable
+          key={v}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: value === v }}
+          onPress={() => onChange(v)}
+          style={{
+            flexGrow: 1,
+            paddingVertical: 10,
+            paddingHorizontal: 12,
+            borderRadius: 12,
+            alignItems: "center",
+            backgroundColor: value === v ? "#fff" : "transparent",
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 14,
+              fontWeight: value === v ? "700" : "400",
+              color: value === v ? teal : muted,
+            }}
+          >
+            {label}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
   );
+}
+function Home({ u, role, name }) {
+  const staff = role !== "praktikan";
+  const [page, Page] = useState(role === "aslab" ? "dashboard" : "classes");
+  const [cid, C] = useState(null);
+  const list = useClasses(u, role);
   const rows = (list.data || []).filter((c) => !c.archived),
     selected = rows.find((c) => c.id === cid);
+  const tabs =
+    role === "aslab"
+      ? [
+          ["dashboard", "Dashboard"],
+          ["classes", "Laboratorium"],
+          ["maps", "Peta"],
+          ["notifications", "Notifikasi"],
+        ]
+      : role === "asprak"
+        ? [
+            ["classes", "Kelas & sesi"],
+            ["maps", "Peta"],
+            ["notifications", "Notifikasi"],
+          ]
+        : [
+            ["classes", "Kelas"],
+            ["fines", "Tagihan"],
+            ["maps", "Peta"],
+            ["notifications", "Notifikasi"],
+          ];
+  const go = (p) => {
+    C(null);
+    Page(p);
+  };
+  let content;
   if (page === "maps")
-    return (
+    content = (
       <MapsScreen
         {...{ u, staff }}
         classes={rows}
-        back={() => Page("classes")}
+        back={() => go("classes")}
       />
     );
-  if (page === "notifications")
-    return (
-      <>
-        <Btn title="‹ Semua kelas" onPress={() => Page("classes")} />
-        <NotificationsPanel u={u} />
-      </>
+  else if (page === "notifications") content = <NotificationsPanel u={u} />;
+  else if (page === "fines") content = <FinesScreen u={u} />;
+  else if (page === "dashboard")
+    content = (
+      <Live v={list}>
+        <Dashboard u={u} labs={rows} />
+      </Live>
+    );
+  else
+    content = (
+      <Live v={list}>
+        {selected ? (
+          <ClassView
+            key={cid}
+            c={selected}
+            labs={rows}
+            {...{ u, role, name }}
+            back={() => C(null)}
+          />
+        ) : role === "aslab" ? (
+          <LabsScreen u={u} labs={rows} open={C} />
+        ) : (
+          <>
+            <Banner
+              title={role === "asprak" ? "Kelas yang saya ampu" : "Kelas saya"}
+              detail={name + "  ·  " + rows.length + " kelas aktif"}
+            />
+            {!staff && (
+              <Fold title="UID untuk didaftarkan Aslab">
+                <Text selectable style={S.small}>
+                  {u.uid}
+                </Text>
+                <Text style={S.small}>
+                  Aslab dapat menambahkan Anda memakai email akun atau UID ini.
+                </Text>
+              </Fold>
+            )}
+            {rows.map((c) => (
+              <Entry
+                key={c.id}
+                detail={
+                  (c.course ? c.course + " · " : "") +
+                  c.members.length +
+                  " peserta" +
+                  (c.location ? " · " + c.location : "")
+                }
+                title={c.title}
+                onPress={() => C(c.id)}
+              />
+            ))}
+            {!rows.length && (
+              <Note>
+                {role === "asprak"
+                  ? "Belum ada laboratorium yang menugaskan Anda. Hubungi Aslab."
+                  : "Belum terdaftar di laboratorium mana pun."}
+              </Note>
+            )}
+          </>
+        )}
+      </Live>
     );
   return (
-    <Live v={list}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-        <Btn
-          tone="quiet"
-          title="Peta & Laboratorium"
-          onPress={() => Page("maps")}
-        />
-        <Btn
-          tone="quiet"
-          title="Notifikasi"
-          onPress={() => Page("notifications")}
-        />
-      </View>
-      {selected ? (
-        <ClassView
-          key={cid}
-          c={selected}
-          {...{ u, staff, name }}
-          back={() => C(null)}
-        />
-      ) : (
-        <>
-          <Banner
-            title="Kelas saya"
-            detail={name + "  ·  " + rows.length + " kelas aktif"}
-          />
-          {!staff && (
-            <Fold title="UID untuk bergabung ke kelas">
-              <Text selectable style={S.small}>
-                {u.uid}
-              </Text>
-              <Text style={S.small}>Bagikan UID ini kepada asisten.</Text>
-            </Fold>
-          )}
-          {rows.map((c) => (
-            <Entry
-              key={c.id}
-              detail={c.members.length + " peserta"}
-              title={c.title}
-              onPress={() => C(c.id)}
-            />
-          ))}
-          {!rows.length && <Note>Belum ada kelas.</Note>}
-          {staff && (
-            <Fold title="Tambah kelas">
-              <Input label="Nama kelas baru" value={title} onChangeText={T} />
-              <Btn
-                title="Tambah kelas"
-                onPress={act(async () => {
-                  await addDoc(collection(db, "classes"), {
-                    title: required(title, 100),
-                    owner: u.uid,
-                    members: [],
-                    archived: false,
-                  });
-                  T("");
-                })}
-              />
-            </Fold>
-          )}
-        </>
-      )}
-    </Live>
+    <>
+      <Tabs value={page} onChange={go} items={tabs} />
+      {content}
+    </>
   );
 }
-function ClassView({ c, u, staff, name, back }) {
+function ClassView({ c, labs, u, role, name, back }) {
+  const staff = role !== "praktikan",
+    manager = role === "aslab" && c.owner === u.uid;
   const [sid, I] = useState(null),
-    [title, T] = useState(c.title),
-    [uid, U] = useState("");
+    [editing, Ed] = useState(false);
   const path = ["classes", c.id],
     ref = doc(db, ...path),
     list = useLive(() => collection(db, ...path, "sessions"), c.id);
@@ -681,16 +475,61 @@ function ClassView({ c, u, staff, name, back }) {
     s = rows.find((x) => x.id === sid);
   if (s)
     return (
-      <Session key={s.id} {...{ c, s, u, staff, name }} back={() => I(null)} />
+      <Session
+        key={s.id}
+        {...{ c, s, u, staff, name }}
+        back={() => I(null)}
+      />
     );
+  if (editing)
+    return <LabForm lab={c} u={u} onDone={() => Ed(false)} />;
+  const coords = Number.isFinite(c.latitude);
   return (
     <>
-      <Btn tone="quiet" title="‹ Semua kelas" onPress={back} />
+      <Btn
+        tone="quiet"
+        title={role === "aslab" ? "‹ Semua laboratorium" : "‹ Semua kelas"}
+        onPress={back}
+      />
       <Banner
         title={c.title}
-        tag="KELAS PRAKTIKUM"
-        detail={c.members.length + " peserta"}
+        tag={(c.course || "KELAS PRAKTIKUM").toUpperCase()}
+        detail={
+          c.members.length +
+          " praktikan · " +
+          (c.aspraks || []).length +
+          " asprak" +
+          (c.location ? " · " + c.location : "")
+        }
       />
+      {(coords || c.graceMinutes !== undefined) && (
+        <Card>
+          <Text style={S.brand}>KETENTUAN PRESENSI</Text>
+          {coords && (
+            <Text style={S.small}>
+              📍 {c.latitude}, {c.longitude} · radius {c.radius} m
+            </Text>
+          )}
+          <Text style={S.small}>
+            ⏱ Toleransi keterlambatan {c.graceMinutes ?? DEFAULT_GRACE} menit ·
+            denda tetap {rupiah(c.fineAmount ?? DEFAULT_FINE)} per keterlambatan
+          </Text>
+          {manager && (
+            <Btn
+              tone="quiet"
+              title="Kelola informasi, lokasi, radius & kebijakan"
+              onPress={() => Ed(true)}
+            />
+          )}
+        </Card>
+      )}
+      {manager && !coords && c.graceMinutes === undefined && (
+        <Btn
+          tone="quiet"
+          title="Atur lokasi, radius & kebijakan keterlambatan"
+          onPress={() => Ed(true)}
+        />
+      )}
       <Text style={S.brand}>JADWAL PRAKTIKUM</Text>
       <Live v={list}>
         {rows.map((x) => (
@@ -707,6 +546,7 @@ function ClassView({ c, u, staff, name, back }) {
       {staff && (
         <>
           <Editor
+            c={c}
             save={(d) =>
               addDoc(collection(db, ...path, "sessions"), {
                 ...d,
@@ -714,79 +554,29 @@ function ClassView({ c, u, staff, name, back }) {
               })
             }
           />
-          <Fold title={"Kelola peserta (" + c.members.length + ")"}>
-            {c.members.map((id) => (
-              <View key={id}>
-                <Text selectable>{id}</Text>
-                <Btn
-                  tone="danger"
-                  title="Keluarkan peserta"
-                  onPress={() =>
-                    confirm("Keluarkan peserta ini?", () =>
-                      updateDoc(ref, { members: arrayRemove(id) }),
-                    )
-                  }
-                />
-              </View>
-            ))}
-            <Input
-              label="UID praktikan terdaftar"
-              value={uid}
-              onChangeText={U}
-            />
-            <Btn
-              title="Tambahkan peserta"
-              onPress={act(async () => {
-                if (!uid.trim() || uid.trim().length > 128 || uid.includes("/"))
-                  throw Error("UID tidak valid.");
-                if (c.members.includes(uid.trim()))
-                  throw Error("Peserta sudah terdaftar di kelas ini.");
-                if (c.members.length >= 200)
-                  throw Error("Kelas sudah memiliki 200 peserta.");
-                try {
-                  await updateDoc(ref, { members: arrayUnion(uid.trim()) });
-                } catch (error) {
-                  if (error.code === "permission-denied")
-                    throw Error(
-                      "Peserta gagal ditambahkan. Pastikan UID benar, praktikan telah menyimpan profil, dan Anda masih mengelola kelas ini.",
-                    );
-                  throw error;
+          <MembersPanel c={c} labs={labs} manage={manager} />
+          {manager && (
+            <Fold title="Arsipkan laboratorium">
+              <Note>
+                Laboratorium beserta jadwalnya disembunyikan; riwayat presensi dan
+                denda tetap tersimpan.
+              </Note>
+              <Btn
+                tone="danger"
+                title="Arsipkan laboratorium"
+                onPress={() =>
+                  confirm("Arsipkan laboratorium beserta jadwal?", () =>
+                    updateDoc(ref, { archived: true }),
+                  )
                 }
-                U("");
-              })}
-            />
-          </Fold>
-          <Fold title="Pengaturan kelas">
-            <Input label="Nama kelas" value={title} onChangeText={T} />
-            <Btn
-              title="Ubah kelas"
-              onPress={act(() =>
-                updateDoc(ref, { title: required(title, 100) }),
-              )}
-            />
-            <Btn
-              tone="danger"
-              title="Hapus kelas dari jadwal"
-              onPress={() =>
-                confirm("Arsipkan kelas beserta jadwal?", () =>
-                  updateDoc(ref, { archived: true }),
-                )
-              }
-            />
-          </Fold>
+              />
+            </Fold>
+          )}
         </>
       )}
     </>
   );
 }
-const fmt = (t) =>
-  t?.toDate().toLocaleString("id-ID", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }) || "Menunggu server";
 function local(t) {
   const d = t.toDate();
   return new Date(+d - d.getTimezoneOffset() * 60000)
@@ -794,14 +584,24 @@ function local(t) {
     .slice(0, 16)
     .replace("T", " ");
 }
-function Editor({ s, save }) {
+function Editor({ c, s, save }) {
   const [title, T] = useState(s?.title || ""),
     [time, D] = useState(s ? local(s.at) : ""),
     [labId, Lab] = useState(s?.labId || "");
+  const ownPlace = Number.isFinite(c?.latitude);
   return (
     <Fold title={s ? "Edit jadwal sesi" : "Tambah sesi"}>
       <Input label="Nama praktikum" value={title} onChangeText={T} />
+      {ownPlace && (
+        <Note>
+          Presensi memakai lokasi & radius laboratorium ini. Pilih lokasi fisik
+          lain hanya bila sesi diadakan di tempat berbeda.
+        </Note>
+      )}
       <LabPicker value={labId} onChange={Lab} />
+      {ownPlace && !!labId && (
+        <Btn tone="quiet" title="Pakai lokasi laboratorium ini" onPress={() => Lab("")} />
+      )}
       <SchedulePicker
         value={time}
         onChange={D}
@@ -821,9 +621,10 @@ function Editor({ s, save }) {
           today.setHours(0, 0, 0, 0);
           if (dt < today && (!s || time !== local(s.at)))
             throw Error("Tanggal praktikum tidak boleh sebelum hari ini.");
-          if (!labId) throw Error("Pilih laboratorium untuk sesi ini.");
+          if (!labId && !ownPlace)
+            throw Error("Pilih laboratorium untuk sesi ini.");
           await save({
-            labId,
+            ...(labId ? { labId } : s?.labId ? { labId: deleteField() } : {}),
             title: required(title, 100),
             at: Timestamp.fromDate(dt),
           });
@@ -835,6 +636,11 @@ function Editor({ s, save }) {
       />
     </Fold>
   );
+}
+// Label kehadiran: izin yang disetujui tetap "tidak hadir dengan izin".
+function recordLabel(r) {
+  if (r.kind === "hadir") return r.attendance || "hadir";
+  return r.decision === "diterima" ? "izin (tidak hadir)" : r.decision;
 }
 function Session({ c, s, u, staff, name, back }) {
   const path = ["classes", c.id, "sessions", s.id],
@@ -850,6 +656,10 @@ function Session({ c, s, u, staff, name, back }) {
     !staff,
   );
   const rows = staff ? rec.data || [] : rec.data ? [rec.data] : [];
+  const names = useMemberNames(staff ? c.members : []);
+  const missing = staff
+    ? c.members.filter((m) => !rows.some((r) => r.id === m))
+    : [];
   const submit = (kind) =>
     setDoc(doc(db, ...path, "records", u.uid), {
       kind,
@@ -865,13 +675,14 @@ function Session({ c, s, u, staff, name, back }) {
     });
   if (attendance)
     return <AttendanceScreen {...{ c, s, u }} back={() => Attend(false)} />;
+  const grace = c.graceMinutes ?? DEFAULT_GRACE;
   return (
     <>
       <Btn tone="quiet" title={"‹ " + c.title} onPress={back} />
       <Banner
         title={s.title}
         tag={c.title}
-        detail={fmt(s.at)}
+        detail={fmt(s.at) + " · toleransi " + grace + " menit"}
         status={s.status}
       />
       {staff && (
@@ -879,10 +690,14 @@ function Session({ c, s, u, staff, name, back }) {
           <Btn
             title={s.status === "terbuka" ? "Tutup sesi" : "Buka sesi"}
             onPress={() =>
-              confirm("Ubah status sesi?", () =>
-                updateDoc(ref, {
-                  status: s.status === "terbuka" ? "ditutup" : "terbuka",
-                }),
+              confirm(
+                s.status === "terbuka"
+                  ? "Tutup sesi? Praktikan tidak dapat presensi lagi."
+                  : "Buka sesi? Praktikan terkait akan diberi notifikasi.",
+                () =>
+                  updateDoc(ref, {
+                    status: s.status === "terbuka" ? "ditutup" : "terbuka",
+                  }),
               )
             }
           />
@@ -891,22 +706,25 @@ function Session({ c, s, u, staff, name, back }) {
       )}
       <Live v={rec}>
         {staff && (
-          <View style={S.row}>
+          <View style={[S.row, { flexWrap: "wrap" }]}>
             {[
-              ["hadir", "Hadir"],
-              ["izin", "Pengajuan izin"],
-            ].map(([kind, label]) => (
+              ["#e7f4ef", rows.filter((r) => r.kind === "hadir" && !r.late).length, "Tepat waktu"],
+              ["#ffebe7", rows.filter((r) => r.late).length, "Terlambat"],
+              ["#fff1d3", rows.filter((r) => r.kind === "izin").length, "Pengajuan izin"],
+              ["#edf0f8", missing.length, "Belum presensi"],
+            ].map(([bg, n, label]) => (
               <View
-                key={kind}
+                key={label}
                 style={{
-                  flex: 1,
+                  flexGrow: 1,
+                  flexBasis: 120,
                   padding: 15,
                   borderRadius: 14,
-                  backgroundColor: kind === "hadir" ? "#e7f4ef" : "#fff1d3",
+                  backgroundColor: bg,
                 }}
               >
                 <Text style={{ fontSize: 24, fontWeight: "800", color: ink }}>
-                  {rows.filter((r) => r.kind === kind).length}
+                  {n}
                 </Text>
                 <Text style={S.small}>{label}</Text>
               </View>
@@ -918,16 +736,28 @@ function Session({ c, s, u, staff, name, back }) {
         )}
         {rows.map((r) => (
           <Card key={r.id}>
-            <Text style={S.brand}>
-              {r.name} · {r.kind}
-            </Text>
+            <View style={[S.row, { flexWrap: "wrap", justifyContent: "space-between" }]}>
+              <Text style={[S.brand, { flex: 1 }]}>
+                {r.name} · {r.kind}
+              </Text>
+              <Badge value={recordLabel(r)} />
+            </View>
             <Text>{fmt(r.created)}</Text>
+            {r.kind === "hadir" && r.late && (
+              <Text style={S.small}>
+                Terlambat {r.lateMinutes} menit setelah toleransi {r.graceMinutes}{" "}
+                menit · tagihan denda dibuat otomatis
+              </Text>
+            )}
+            {r.manual && <Text style={S.small}>Dicatat manual oleh asprak.</Text>}
             {r.kind === "izin" && (
               <>
                 <Text>Alasan: {r.reason}</Text>
                 <Text>Kategori AI: {r.category || r.ai}</Text>
                 <Text style={S.small}>
-                  AI hanya membantu klasifikasi; keputusan tetap oleh asisten.
+                  AI hanya membantu klasifikasi; keputusan tetap oleh asprak.
+                  Izin yang diterima dicatat sebagai tidak hadir dengan izin dan
+                  bebas denda.
                 </Text>
                 {staff && r.ai !== "selesai" && (
                   <Btn
@@ -942,7 +772,7 @@ function Session({ c, s, u, staff, name, back }) {
                     )}
                   />
                 )}
-                <Text style={S.small}>Keputusan asisten</Text>
+                <Text style={S.small}>Keputusan asprak</Text>
                 <Badge value={r.decision} />
                 {staff &&
                   r.decision === "menunggu" &&
@@ -968,6 +798,35 @@ function Session({ c, s, u, staff, name, back }) {
             )}
           </Card>
         ))}
+        {staff && !!missing.length && (
+          <Fold title={`Belum presensi (${missing.length})`}>
+            {missing.map((m) => (
+              <View
+                key={m}
+                style={[S.row, { justifyContent: "space-between", flexWrap: "wrap" }]}
+              >
+                <Text style={{ flex: 1 }}>{names[m] || m}</Text>
+                {s.status === "terbuka" && (
+                  <Btn
+                    tone="quiet"
+                    title="Tandai hadir manual"
+                    onPress={() =>
+                      confirm(
+                        `Catat ${names[m] || "praktikan"} hadir sekarang? Keterlambatan dihitung dari waktu saat ini.`,
+                        () =>
+                          callBackend("manualAttendance", {
+                            classId: c.id,
+                            sessionId: s.id,
+                            uid: m,
+                          }),
+                      )
+                    }
+                  />
+                )}
+              </View>
+            ))}
+          </Fold>
+        )}
         {!staff && !rows.length && (
           <>
             {s.status === "terbuka" ? (
@@ -992,7 +851,7 @@ function Session({ c, s, u, staff, name, back }) {
       </Live>
       {staff && (
         <>
-          <Editor s={s} save={(d) => updateDoc(ref, d)} />
+          <Editor c={c} s={s} save={(d) => updateDoc(ref, d)} />
           <Btn
             tone="danger"
             title="Hapus sesi dari jadwal"
@@ -1006,6 +865,24 @@ function Session({ c, s, u, staff, name, back }) {
       )}
     </>
   );
+}
+function useMemberNames(uids) {
+  const key = uids.join(",");
+  const [names, N] = useState({});
+  useEffect(() => {
+    let alive = true;
+    Promise.all(
+      uids.map((m) =>
+        getDoc(doc(db, "profiles", m))
+          .then((d) => [m, d.data()?.name])
+          .catch(() => [m, null]),
+      ),
+    ).then((r) => alive && N(Object.fromEntries(r.filter(([, n]) => n))));
+    return () => {
+      alive = false;
+    };
+  }, [key]);
+  return names;
 }
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({

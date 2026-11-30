@@ -43,3 +43,72 @@ test("identity, membership, session and duplicates checked", () => {
   ])
     assert.throws(() => checkAttendance(...args));
 });
+
+const {
+  lateness,
+  policy,
+  attendancePlace,
+  fineId,
+  tripaySignature,
+  safeEqual,
+  paymentStatus,
+  canManageSessions,
+} = require("../functions/domain.cjs");
+test("grace period: tepat pada batas toleransi masih tepat waktu", () => {
+  const start = Date.UTC(2026, 10, 30, 1, 0);
+  assert.equal(lateness(start, start - 60000, 15).status, "tepat waktu");
+  assert.equal(lateness(start, start + 15 * 60000, 15).late, false);
+  const late = lateness(start, start + 15 * 60000 + 1000, 15);
+  assert.equal(late.late, true);
+  assert.equal(late.lateMinutes, 1);
+  assert.equal(lateness(start, start + 40 * 60000, 15).lateMinutes, 25);
+  assert.throws(() => lateness(undefined, start, 15));
+});
+test("kebijakan default dan nilai tidak valid", () => {
+  assert.deepEqual(policy({}), { graceMinutes: 15, fineAmount: 10000 });
+  assert.deepEqual(policy({ graceMinutes: 5, fineAmount: 2500 }), {
+    graceMinutes: 5,
+    fineAmount: 2500,
+  });
+  assert.deepEqual(policy({ graceMinutes: -1, fineAmount: 1.5 }), {
+    graceMinutes: 15,
+    fineAmount: 10000,
+  });
+});
+test("satu tagihan per kejadian: ID deterministik", () => {
+  assert.equal(fineId("c", "s", "u"), fineId("c", "s", "u"));
+  assert.notEqual(fineId("c", "s", "u"), fineId("c", "s2", "u"));
+});
+test("lokasi lab Sprint 4 diprioritaskan, fallback lokasi fisik", () => {
+  const cls = { latitude: -7, longitude: 110, radius: 50 };
+  assert.equal(attendancePlace(cls, {}, null).radius, 50);
+  assert.equal(attendancePlace(cls, { radius: 80 }, null).radius, 80);
+  assert.equal(
+    attendancePlace({}, {}, { latitude: 1, longitude: 2, radius: 30 }).latitude,
+    1,
+  );
+  assert.equal(attendancePlace({}, {}, null), null);
+});
+test("signature Tripay HMAC-SHA256 dan pemetaan status", () => {
+  assert.equal(
+    tripaySignature("The quick brown fox jumps over the lazy dog", "key"),
+    "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8",
+  );
+  const sig = tripaySignature("T0001DENDA-110000", "priv");
+  assert.ok(safeEqual(sig, tripaySignature("T0001DENDA-110000", "priv")));
+  assert.ok(!safeEqual(sig, tripaySignature("T0001DENDA-110000", "lain")));
+  assert.ok(!safeEqual(sig, "pendek"));
+  assert.equal(paymentStatus("PAID"), "success");
+  assert.equal(paymentStatus("UNPAID"), "pending");
+  for (const s of ["EXPIRED", "FAILED", "REFUND"])
+    assert.equal(paymentStatus(s), "failed");
+});
+test("peran: Aslab pemilik dan Asprak yang ditugaskan", () => {
+  const cls = { owner: "lab", aspraks: ["ap"], members: [], archived: false };
+  assert.ok(canManageSessions({ aslab: true }, "lab", cls));
+  assert.ok(canManageSessions({ asisten: true }, "ap", cls));
+  assert.ok(!canManageSessions({ asisten: true }, "lain", cls));
+  assert.ok(!canManageSessions({}, "ap", cls));
+  assert.ok(!canManageSessions({ aslab: true }, "lain", cls));
+  assert.ok(!canManageSessions({ aslab: true }, "lab", { ...cls, archived: true }));
+});

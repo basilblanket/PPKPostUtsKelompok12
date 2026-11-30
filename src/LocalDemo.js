@@ -64,11 +64,37 @@ export default function LocalDemo({ back }) {
         </View>
       )}
       {!s ? (
-        sessions.map((x) => (
-          <Button key={x.id} onPress={() => S(x.id)}>
-            {x.title} · {x.className} · {x.status}
-          </Button>
-        ))
+        <>
+          {sessions.map((x) => (
+            <Button key={x.id} onPress={() => S(x.id)}>
+              {x.title} · {x.className} · {x.status}
+            </Button>
+          ))}
+          {role === "praktikan" && (
+            <View
+              style={{
+                gap: 6,
+                padding: 14,
+                borderRadius: 12,
+                backgroundColor: "#fff",
+              }}
+            >
+              <Text style={{ fontWeight: "700" }}>
+                Catatan kehadiran {uid}
+              </Text>
+              {sessions.filter((x) => x.records.some((r) => r.uid === uid))
+                .length === 0 && <Text>Belum ada presensi tercatat.</Text>}
+              {sessions
+                .filter((x) => x.records.some((r) => r.uid === uid))
+                .map((x) => (
+                  <Text key={x.id}>
+                    {x.title} · {x.className} · hadir{" "}
+                    {x.records.find((r) => r.uid === uid).time}
+                  </Text>
+                ))}
+            </View>
+          )}
+        </>
       ) : (
         <>
           <Button onPress={() => S(null)}>‹ Jadwal</Button>

@@ -25,20 +25,36 @@ try {
     p = client("p"),
     q = client("q"),
     outsider = client("x"),
-    b = client("b", { asisten: true });
+    b = client("b", { asisten: true }),
+    L = client("L", { aslab: true });
   const c = "classes/lab",
     s = c + "/sessions/01",
     r = s + "/records/";
   await setDoc(doc(p, "profiles/p"), { name: "Putri" });
   await setDoc(doc(q, "profiles/q"), { name: "Raka" });
-  const cls = { title: "Algoritma", owner: "a", members: [], archived: false };
+  // Sprint 4: laboratorium dibuat & didistribusikan oleh Aslab; asprak (a)
+  // hanya mengelola sesi.
+  const cls = {
+    title: "Algoritma",
+    owner: "L",
+    members: [],
+    aspraks: [],
+    archived: false,
+    course: "Algoritma",
+    graceMinutes: 15,
+    fineAmount: 10000,
+  };
   await assertFails(setDoc(doc(p, c), { ...cls, owner: "p" }));
-  await setDoc(doc(a, c), cls);
-  await assertFails(updateDoc(doc(a, c), { members: ["uid-salah"] }));
-  await updateDoc(doc(a, c), { members: ["p"] });
-  await updateDoc(doc(a, c), { members: ["p", "q"] });
-  await assertFails(updateDoc(doc(a, c), { members: ["p", "q", "p"] }));
-  await assertFails(updateDoc(doc(a, c), { owner: "b" }));
+  await assertFails(setDoc(doc(a, c), { ...cls, owner: "a" }));
+  await setDoc(doc(L, c), cls);
+  await updateDoc(doc(L, c), { aspraks: ["a"] });
+  await assertFails(updateDoc(doc(a, c), { members: ["p"] }));
+  await updateDoc(doc(L, c), { members: ["p"] });
+  await updateDoc(doc(L, c), { members: ["p", "q"] });
+  await assertFails(updateDoc(doc(L, c), { members: ["p", "q", "p"] }));
+  await assertFails(updateDoc(doc(L, c), { owner: "b" }));
+  await assertFails(updateDoc(doc(L, c), { graceMinutes: -5 }));
+  await assertFails(getDoc(doc(p, "fines/x")));
   await setDoc(doc(a, "labs/test"), {
     title: "Lab Test",
     owner: "a",
@@ -150,9 +166,9 @@ try {
     setDoc(doc(p, concurrent + "/records/p"), hadir),
   ]);
   assert.equal(attempts.filter((x) => x.status === "fulfilled").length, 0);
-  await updateDoc(doc(a, c), { members: ["p"] });
+  await updateDoc(doc(L, c), { members: ["p"] });
   await assertFails(getDoc(doc(q, r + "q")));
-  await updateDoc(doc(a, c), { archived: true });
+  await updateDoc(doc(L, c), { archived: true });
   await assertFails(setDoc(doc(p, concurrent + "/records/p"), hadir));
   console.log(
     "Lulus: otorisasi, buka/tutup, presensi tunggal, isolasi peserta, izin, keputusan, listener dua akun.",

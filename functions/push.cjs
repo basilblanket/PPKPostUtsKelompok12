@@ -11,30 +11,7 @@ const subject = defineString("VAPID_SUBJECT", {
   default: "mailto:admin@example.com",
 });
 const region = "asia-southeast2";
-async function enqueue(event, users, title, body, classId, sessionId) {
-  const db = getFirestore();
-  await Promise.all(
-    [...new Set(users)].map(async (uid) => {
-      const id = require("node:crypto")
-        .createHash("sha256")
-        .update(event.id + uid)
-        .digest("hex");
-      try {
-        await db.doc(`profiles/${uid}/notifications/${id}`).create({
-          title,
-          body,
-          classId,
-          sessionId,
-          created: FieldValue.serverTimestamp(),
-          read: false,
-          pushStatus: "menunggu",
-        });
-      } catch (e) {
-        if (e.code !== 6) throw e;
-      }
-    }),
-  );
-}
+const { enqueue } = require("./notify.cjs");
 exports.sessionNotifications = onDocumentUpdated(
   { document: "classes/{c}/sessions/{s}", region, retry: true },
   async (event) => {
@@ -116,7 +93,11 @@ exports.sendNotification = onDocumentCreated(
     const ref = event.data.ref,
       db = getFirestore(),
       n = event.data.data();
-    const cls = (await db.doc(`classes/${n.classId}`).get()).data();
+    // Notifikasi pembayaran (classId null) bersifat pribadi bagi pemilik
+    // tagihan dan tetap dikirim meskipun praktikan sudah dipindah lab.
+    const cls = n.classId
+      ? (await db.doc(`classes/${n.classId}`).get()).data()
+      : { members: [event.params.u], archived: false };
     if (!cls || cls.archived || !cls.members.includes(event.params.u)) {
       await ref.update({ pushStatus: "dibatalkan" });
       return;

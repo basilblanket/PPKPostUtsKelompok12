@@ -209,8 +209,10 @@ function LabEditor({ lab, u, onDone }) {
 }
 function Activities({ c, labId, now }) {
   const data = useRows(() => collection(db, "classes", c.id, "sessions"), c.id);
+  // labId null = sesi yang memakai lokasi laboratorium Sprint 4 (kelas itu sendiri).
   const rows = (data.rows || []).filter(
-    (s) => s.labId === labId && s.status !== "diarsipkan",
+    (s) =>
+      (labId ? s.labId === labId : !s.labId) && s.status !== "diarsipkan",
   );
   const current = rows.filter((s) => s.status === "terbuka"),
     next = rows
@@ -276,7 +278,21 @@ export function MapsScreen({ u, staff, classes, back }) {
       stop?.remove();
     };
   }, [tracking]);
-  const labs = (data.rows || []).filter((l) => !l.archived),
+  // Lokasi fisik (Sprint 3) + laboratorium praktikum berkoordinat (Sprint 4).
+  const labs = [
+      ...(data.rows || []).filter((l) => !l.archived),
+      ...classes
+        .filter((c) => Number.isFinite(c.latitude))
+        .map((c) => ({
+          id: "class:" + c.id,
+          classId: c.id,
+          title: c.title,
+          latitude: c.latitude,
+          longitude: c.longitude,
+          radius: c.radius,
+          location: c.location,
+        })),
+    ],
     lab = labs.find((l) => l.id === selected);
   return (
     <View style={{ gap: 14 }}>
@@ -321,13 +337,20 @@ export function MapsScreen({ u, staff, classes, back }) {
         <View style={box}>
           <Text style={title}>{lab.title}</Text>
           <Text>
+            {lab.location ? lab.location + " · " : ""}
             {lab.latitude}, {lab.longitude} · radius {lab.radius} m
           </Text>
-          {classes.map((c) => (
-            <Activities key={c.id} c={c} labId={lab.id} now={now} />
-          ))}
+          {lab.classId
+            ? classes
+                .filter((c) => c.id === lab.classId)
+                .map((c) => (
+                  <Activities key={c.id} c={c} labId={null} now={now} />
+                ))
+            : classes.map((c) => (
+                <Activities key={c.id} c={c} labId={lab.id} now={now} />
+              ))}
           {!classes.length && <Text>Belum ada kelas terkait akun Anda.</Text>}
-          {staff && lab.owner === u.uid && (
+          {staff && !lab.classId && lab.owner === u.uid && (
             <Button onPress={() => D(lab)}>Edit lokasi dan radius</Button>
           )}
         </View>
@@ -351,8 +374,19 @@ export function AttendanceScreen({ c, s, u, back }) {
     [record, R] = useState(undefined),
     [now, N] = useState(Date.now());
   useEffect(() => {
+    // Sprint 4: laboratorium berkoordinat menjadi acuan utama presensi.
+    if (Number.isFinite(c.latitude)) {
+      L({
+        title: c.location || c.title,
+        latitude: c.latitude,
+        longitude: c.longitude,
+        radius: s.radius ?? c.radius,
+        archived: false,
+      });
+      return;
+    }
     if (!s.labId) {
-      E("Asisten belum menentukan laboratorium sesi ini.");
+      E("Asprak/Aslab belum menentukan lokasi laboratorium sesi ini.");
       return;
     }
     return onSnapshot(
@@ -365,7 +399,7 @@ export function AttendanceScreen({ c, s, u, back }) {
         ),
       (e) => E(e.message),
     );
-  }, [s.labId, s.radius]);
+  }, [s.labId, s.radius, c.latitude, c.longitude, c.radius]);
   useEffect(
     () =>
       onSnapshot(
@@ -403,13 +437,26 @@ export function AttendanceScreen({ c, s, u, back }) {
             {lab.title} · radius {lab.radius} m
           </Text>
         )}
+        <Text>
+          Tepat waktu sampai{" "}
+          {new Date(
+            s.at.toMillis() + (c.graceMinutes ?? 15) * 60000,
+          ).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}{" "}
+          (toleransi {c.graceMinutes ?? 15} menit). Setelahnya terlambat dan
+          dikenai denda.
+        </Text>
         {!!loadError && <Text accessibilityRole="alert">{loadError}</Text>}
         {record === undefined ? (
           <Text>Memuat catatan presensi…</Text>
         ) : record ? (
           <Text>
             {record.kind === "hadir"
-              ? "Presensi berhasil tersimpan"
+              ? "Presensi berhasil tersimpan" +
+                (record.late
+                  ? ` (terlambat ${record.lateMinutes} menit — tagihan denda dibuat, lihat tab Tagihan)`
+                  : record.attendance
+                    ? " (tepat waktu)"
+                    : "")
               : "Pengajuan izin sudah tercatat"}{" "}
             ·{" "}
             {record.created?.toDate().toLocaleString("id-ID") ||

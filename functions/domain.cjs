@@ -57,6 +57,7 @@ function checkAttendance(user, cls, session, profile, existing) {
   if (!user) fail("unauthenticated", "Silakan masuk kembali.");
   if (
     user.token.asisten ||
+    user.token.aslab ||
     !cls ||
     cls.archived ||
     !cls.members.includes(user.uid)
@@ -80,4 +81,103 @@ function validId(id) {
     fail("invalid-argument", "ID data tidak valid.");
   return id;
 }
-module.exports = { distance, validateLocation, checkAttendance, validId };
+// Sprint 4: Aslab mengelola laboratorium miliknya; Asprak mengelola sesi
+// laboratorium yang menugaskannya (atau kelas lama yang ia buat).
+function isManager(token, uid, cls) {
+  return !!(token?.aslab && cls && cls.owner === uid && !cls.archived);
+}
+function isAsprak(token, uid, cls) {
+  return !!(
+    token?.asisten &&
+    cls &&
+    !cls.archived &&
+    (cls.owner === uid || (cls.aspraks || []).includes(uid))
+  );
+}
+function canManageSessions(token, uid, cls) {
+  return isManager(token, uid, cls) || isAsprak(token, uid, cls);
+}
+const DEFAULT_GRACE_MINUTES = 15,
+  DEFAULT_FINE = 10000;
+function policy(cls) {
+  const grace = Number(cls?.graceMinutes),
+    fine = Number(cls?.fineAmount);
+  return {
+    graceMinutes:
+      Number.isInteger(grace) && grace >= 0 && grace <= 240
+        ? grace
+        : DEFAULT_GRACE_MINUTES,
+    fineAmount:
+      Number.isInteger(fine) && fine >= 0 && fine <= 1000000
+        ? fine
+        : DEFAULT_FINE,
+  };
+}
+// Tepat waktu bila presensi <= mulai sesi + grace period (inklusif).
+function lateness(startMillis, attendMillis, graceMinutes) {
+  if (!Number.isFinite(startMillis) || !Number.isFinite(attendMillis))
+    fail("failed-precondition", "Waktu mulai sesi tidak valid.");
+  const limit = startMillis + graceMinutes * 60000,
+    late = attendMillis > limit;
+  return {
+    late,
+    lateMinutes: late ? Math.ceil((attendMillis - limit) / 60000) : 0,
+    status: late ? "terlambat" : "tepat waktu",
+  };
+}
+// Lokasi acuan: koordinat laboratorium Sprint 4 pada kelas, lalu lokasi
+// laboratorium fisik Sprint 3 yang dipilih untuk sesi.
+function attendancePlace(cls, session, lab) {
+  if (
+    Number.isFinite(cls?.latitude) &&
+    Number.isFinite(cls?.longitude) &&
+    Number.isFinite(cls?.radius)
+  )
+    return {
+      latitude: cls.latitude,
+      longitude: cls.longitude,
+      radius: session?.radius ?? cls.radius,
+      archived: false,
+    };
+  return lab ? { ...lab, radius: session?.radius ?? lab.radius } : null;
+}
+function fineId(classId, sessionId, uid) {
+  return `${classId}_${sessionId}_${uid}`;
+}
+// Tripay: HMAC-SHA256 dengan private key. Untuk membuat transaksi datanya
+// merchant_code + merchant_ref + amount; untuk callback datanya raw JSON body.
+function tripaySignature(data, privateKey) {
+  return require("node:crypto")
+    .createHmac("sha256", privateKey)
+    .update(data)
+    .digest("hex");
+}
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a)),
+    y = Buffer.from(String(b));
+  return x.length === y.length && require("node:crypto").timingSafeEqual(x, y);
+}
+function paymentStatus(tripayStatus) {
+  if (tripayStatus === "PAID") return "success";
+  if (["EXPIRED", "FAILED", "REFUND"].includes(tripayStatus)) return "failed";
+  return "pending";
+}
+module.exports = {
+  distance,
+  validateLocation,
+  checkAttendance,
+  validId,
+  isManager,
+  isAsprak,
+  canManageSessions,
+  policy,
+  lateness,
+  attendancePlace,
+  fineId,
+  tripaySignature,
+  safeEqual,
+  paymentStatus,
+  DEFAULT_GRACE_MINUTES,
+  DEFAULT_FINE,
+  fail,
+};
