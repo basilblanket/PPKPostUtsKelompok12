@@ -1156,7 +1156,7 @@ export function Dashboard({ u, labs }) {
     .flat()
     .filter((s) => s.status !== "diarsipkan");
   const inPeriod = all.filter((s) => ms(s.at) >= from && ms(s.at) < to);
-  const ongoing = all
+  const ongoing = inPeriod
     .filter((s) => s.status === "terbuka")
     .sort((a, b) => ms(a.at) - ms(b.at));
   const upcoming = inPeriod
@@ -1201,12 +1201,24 @@ export function Dashboard({ u, labs }) {
         <Text style={S.brand}>STATUS SETIAP LABORATORIUM</Text>
         {!labs.length && <Note>Belum ada laboratorium.</Note>}
         {labs.map((l) => {
-          const ss = sessionsMap[l.id] || [];
-          const open = ss.find((s) => s.status === "terbuka");
-          const next = ss
-            .filter((s) => s.status === "terjadwal" && ms(s.at) >= now)
-            .sort((a, b) => ms(a.at) - ms(b.at))[0];
-          return (
+
+            // Hanya mengambil sesi dalam periode terpilih
+            const ss = (sessionsMap[l.id] || []).filter(
+              (s) => ms(s.at) >= from && ms(s.at) < to
+            );
+
+            const open = ss.find(
+              (s) => s.status === "terbuka"
+            );
+
+            const next = ss
+              .filter(
+                (s) =>
+                  s.status === "terjadwal" &&
+                  ms(s.at) >= now
+              )
+              .sort((a, b) => ms(a.at) - ms(b.at))[0];
+            return (
             <View
               key={l.id}
               style={{ borderBottomWidth: 1, borderColor: border, paddingBottom: 10, gap: 4 }}
