@@ -3,6 +3,7 @@ import { initializeApp } from "firebase/app";
 import {
   initializeAuth,
   browserSessionPersistence,
+  browserPopupRedirectResolver,
   connectAuthEmulator,
 } from "firebase/auth";
 import { getFirestore, connectFirestoreEmulator } from "firebase/firestore";
@@ -16,6 +17,9 @@ const config = demo
     }
   : {
       apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
+      authDomain:
+        process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN ||
+        process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID + ".firebaseapp.com",
       projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID,
       appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID,
     };
@@ -23,7 +27,7 @@ const config = demo
 export const configured = Object.values(config).every(Boolean);
 const app = configured ? initializeApp(config) : null;
 export const auth =
-  app && initializeAuth(app, { persistence: browserSessionPersistence });
+  app && initializeAuth(app, { persistence: browserSessionPersistence, popupRedirectResolver: browserPopupRedirectResolver, });
 export const db = app && getFirestore(app);
 if (demo) {
   connectAuthEmulator(

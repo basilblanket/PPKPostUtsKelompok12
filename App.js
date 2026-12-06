@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import {
   Alert,
+  Platform,
   useWindowDimensions,
   View,
   Text as NativeText,
@@ -15,6 +16,8 @@ import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithPopup,
   signOut,
 } from "firebase/auth";
 import {
@@ -182,6 +185,15 @@ function Login() {
             title={reg ? "Sudah punya akun" : "Daftar sebagai praktikan"}
             onPress={() => R(!reg)}
           />
+          {Platform.OS === "web" && (
+            <Btn
+              tone="quiet"
+              title="Masuk dengan Google"
+              onPress={act(async () => {
+                await signInWithPopup(auth, new GoogleAuthProvider());
+              })}
+            />
+          )}
         </Card>
       </View>
     </View>
