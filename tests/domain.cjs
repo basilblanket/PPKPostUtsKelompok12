@@ -112,3 +112,85 @@ test("peran: Aslab pemilik dan Asprak yang ditugaskan", () => {
   assert.ok(!canManageSessions({ aslab: true }, "lain", cls));
   assert.ok(!canManageSessions({ aslab: true }, "lab", { ...cls, archived: true }));
 });
+
+const {
+  signQrToken,
+  verifyQrToken,
+  QR_TTL_MS,
+  QR_TOLERANCE_MS,
+} = require("../functions/qr.cjs");
+
+test("QR token: pembuatan dan verifikasi valid (termasuk toleransi jam)", () => {
+  const secret = "test-qr-secret-0123456789abcdef";
+  const t0 = 1700000000000;
+  const { token, expiresAt } = signQrToken("cls1", "ses1", t0, secret);
+  assert.equal(expiresAt, t0 + QR_TTL_MS);
+  assert.deepEqual(verifyQrToken(token, "cls1", "ses1", t0 + 10000, secret), {
+    expiresAt,
+  });
+  assert.deepEqual(
+    verifyQrToken(token, "cls1", "ses1", expiresAt + QR_TOLERANCE_MS, secret),
+    { expiresAt },
+  );
+});
+
+test("QR token: kedaluwarsa ditolak", () => {
+  const secret = "test-qr-secret-0123456789abcdef";
+  const t0 = 1700000000000;
+  const { token, expiresAt } = signQrToken("cls1", "ses1", t0, secret);
+  assert.throws(
+    () =>
+      verifyQrToken(
+        token,
+        "cls1",
+        "ses1",
+        expiresAt + QR_TOLERANCE_MS + 1,
+        secret,
+      ),
+    /kedaluwarsa/,
+  );
+});
+
+test("QR token: kelas atau sesi salah ditolak", () => {
+  const secret = "test-qr-secret-0123456789abcdef";
+  const t0 = 1700000000000;
+  const { token } = signQrToken("cls1", "ses1", t0, secret);
+  assert.throws(
+    () => verifyQrToken(token, "cls2", "ses1", t0, secret),
+    /kelas atau sesi/,
+  );
+  assert.throws(
+    () => verifyQrToken(token, "cls1", "ses2", t0, secret),
+    /kelas atau sesi/,
+  );
+});
+
+test("QR token: tanda tangan dirusak, rahasia salah, atau format salah ditolak", () => {
+  const secret = "test-qr-secret-0123456789abcdef";
+  const t0 = 1700000000000;
+  const { token } = signQrToken("cls1", "ses1", t0, secret);
+  const last = token.slice(-1) === "a" ? "b" : "a";
+  const tampered = token.slice(0, -1) + last;
+  assert.throws(
+    () => verifyQrToken(tampered, "cls1", "ses1", t0, secret),
+    /Tanda tangan/,
+  );
+  assert.throws(
+    () => verifyQrToken(token, "cls1", "ses1", t0, "rahasia-lain"),
+    /Tanda tangan/,
+  );
+  for (const bad of [
+    "",
+    null,
+    "bukan-token",
+    "cls1.ses1.123",
+    "cls1.ses1.abc." + "0".repeat(64),
+    "cls1.ses1.1700000030000.pendek",
+  ]) {
+    assert.throws(
+      () => verifyQrToken(bad, "cls1", "ses1", t0, secret),
+      /Format/,
+    );
+  }
+  assert.throws(() => signQrToken("cls1", "ses1", t0, ""), /QR_SECRET/);
+});

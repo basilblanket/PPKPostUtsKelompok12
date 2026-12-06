@@ -1,14 +1,26 @@
 const fs = require("node:fs"),
+  crypto = require("node:crypto"),
   { createRequire } = require("node:module"),
   path = require("node:path");
 const req = createRequire(path.resolve("functions/package.json"));
 if (!fs.existsSync(".env.server")) {
   const keys = req("web-push").generateVAPIDKeys();
+  const qrSecret = crypto.randomBytes(32).toString("hex");
   const body = fs
     .readFileSync(".env.server.example", "utf8")
     .replace("VAPID_PUBLIC_KEY=", "VAPID_PUBLIC_KEY=" + keys.publicKey)
-    .replace("VAPID_PRIVATE_KEY=", "VAPID_PRIVATE_KEY=" + keys.privateKey);
+    .replace("VAPID_PRIVATE_KEY=", "VAPID_PRIVATE_KEY=" + keys.privateKey)
+    .replace("QR_SECRET=", "QR_SECRET=" + qrSecret);
   fs.writeFileSync(".env.server", body, { mode: 0o600 });
+} else {
+  let current = fs.readFileSync(".env.server", "utf8");
+  if (!/^QR_SECRET=\S+/m.test(current)) {
+    const qrSecret = crypto.randomBytes(32).toString("hex");
+    current = /^QR_SECRET=/m.test(current)
+      ? current.replace(/^QR_SECRET=.*$/m, "QR_SECRET=" + qrSecret)
+      : current.replace(/\s*$/, "\nQR_SECRET=" + qrSecret + "\n");
+    fs.writeFileSync(".env.server", current, { mode: 0o600 });
+  }
 }
 const values = Object.fromEntries(
   fs

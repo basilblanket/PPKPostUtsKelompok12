@@ -18,6 +18,13 @@
           "locationWhenInUsePermission": "Izinkan lokasi untuk validasi presensi dan peta laboratorium."
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Izinkan kamera untuk memindai kode QR presensi.",
+          "recordAudioAndroid": false
+        }
+      ],
       "expo-notifications"
     ]
   }

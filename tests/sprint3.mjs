@@ -40,6 +40,7 @@ if (process.env.TEST_LOCAL_BACKEND === "1") {
       BACKEND_PORT: "18492",
       AI_URL: "https://example.invalid",
       AI_TOKEN: "NONE",
+      QR_SECRET: process.env.QR_SECRET || "test-qr-secret-sprint3",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -88,25 +89,27 @@ async function client(name, staff = false) {
   const f = getFunctions(app, "asia-southeast2");
   connectFunctionsEmulator(f, "127.0.0.1", 18491);
   await setDoc(doc(db, "profiles", u.uid), { name });
+  const call =
+    process.env.TEST_LOCAL_BACKEND === "1"
+      ? async (fn, data) => {
+          const r = await fetch("http://127.0.0.1:18492/" + fn, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer " + (await u.getIdToken()),
+            },
+            body: JSON.stringify(data),
+          });
+          const result = await r.json();
+          if (result.error) throw Error(result.error.message);
+          return result.result;
+        }
+      : (fn, data) => httpsCallable(f, fn)(data).then((r) => r.data);
   return {
     u,
     db,
-    attend:
-      process.env.TEST_LOCAL_BACKEND === "1"
-        ? async (data) => {
-            const r = await fetch("http://127.0.0.1:18492/attendSession", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: "Bearer " + (await u.getIdToken()),
-              },
-              body: JSON.stringify(data),
-            });
-            const result = await r.json();
-            if (result.error) throw Error(result.error.message);
-            return result.result;
-          }
-        : httpsCallable(f, "attendSession"),
+    call,
+    attend: (data) => call("attendSession", data),
   };
 }
 async function waitFor(ref, predicate) {
@@ -245,8 +248,58 @@ try {
   await assert.rejects(getDoc(doc(q.db, s + "/records/" + p.u.uid)));
   await updateDoc(doc(a.db, s), { status: "ditutup" });
   await assert.rejects(p.attend(payload()), /ditutup/);
+
+  // Uji alur presensi QR Code (opsional per sesi) + validasi lokasi tetap wajib.
+  const sQr = "classes/c/sessions/qr";
+  await setDoc(doc(a.db, sQr), {
+    title: "Praktikum QR",
+    at: Timestamp.now(),
+    status: "terjadwal",
+    labId: "lab",
+  });
+  await updateDoc(doc(a.db, sQr), { status: "terbuka" });
+  const qrPayload = (extra = {}) => ({
+    ...payload(),
+    sessionId: "qr",
+    ...extra,
+  });
+  await assert.rejects(
+    p.call("setQrMode", { classId: "c", sessionId: "qr", enabled: true }),
+    /Asprak|Aslab/,
+  );
+  await assert.rejects(
+    p.call("issueQrToken", { classId: "c", sessionId: "qr" }),
+    /Asprak|Aslab/,
+  );
+  await a.call("setQrMode", { classId: "c", sessionId: "qr", enabled: true });
+  assert.equal((await getDoc(doc(a.db, sQr))).data().qrRequired, true);
+  await assert.rejects(p.attend(qrPayload()), /mewajibkan kode QR/);
+  await assert.rejects(
+    p.attend(qrPayload({ qrToken: "format.salah" })),
+    /Format kode QR/,
+  );
+  const { token: qrToken } = await a.call("issueQrToken", {
+    classId: "c",
+    sessionId: "qr",
+  });
+  await assert.rejects(
+    p.attend(
+      qrPayload({
+        qrToken,
+        location: { ...payload().location, latitude: -7.1 },
+      }),
+    ),
+    /luar radius/,
+  );
+  assert.equal((await getDoc(doc(a.db, sQr + "/records/" + p.u.uid))).exists(), false);
+  await p.attend(qrPayload({ qrToken }));
+  const qrRecord = (await getDoc(doc(a.db, sQr + "/records/" + p.u.uid))).data();
+  assert.equal(qrRecord.kind, "hadir");
+  assert.equal(qrRecord.qrVerified, true);
+  await assert.rejects(p.attend(qrPayload({ qrToken })), /sudah tercatat/);
+
   console.log(
-    "LULUS: callable geofence, login emulator, lokasi ditolak, presensi konkuren tunggal, AI gagal tanpa keputusan otomatis, event notifikasi buka/jadwal/izin.",
+    "LULUS: callable geofence, login emulator, lokasi ditolak, presensi konkuren tunggal, QR Code + lokasi, AI gagal tanpa keputusan otomatis, event notifikasi buka/jadwal/izin.",
   );
 } finally {
   localServer?.kill("SIGTERM");

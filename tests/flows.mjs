@@ -73,12 +73,27 @@ try {
       archived: false,
     }),
   );
+  await assertFails(
+    setDoc(doc(a, c + "/sessions/qrCreateDenied"), {
+      title: "QR Create",
+      labId: "test",
+      at: Timestamp.now(),
+      status: "terjadwal",
+      qrRequired: true,
+    }),
+  );
   await setDoc(doc(a, s), {
     title: "Sorting",
     labId: "test",
     at: Timestamp.now(),
     status: "terjadwal",
   });
+  await assertFails(updateDoc(doc(a, s), { qrRequired: true }));
+  await assertFails(updateDoc(doc(L, s), { qrRequired: true }));
+  await env.withSecurityRulesDisabled((ctx) =>
+    updateDoc(doc(ctx.firestore(), s), { qrRequired: true }),
+  );
+  await assertFails(updateDoc(doc(a, s), { qrRequired: false }));
   const hadir = { name: "Putri", kind: "hadir", created: serverTimestamp() };
   await assertFails(setDoc(doc(p, r + "p"), hadir));
   await assertFails(

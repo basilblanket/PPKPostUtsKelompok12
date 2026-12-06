@@ -55,6 +55,7 @@ import {
   DEFAULT_FINE,
 } from "./src/Sprint4";
 import LocalDemo from "./src/LocalDemo";
+import QrPanel from "./src/QrPanel";
 import { disablePush } from "./src/notifications";
 import { callBackend } from "./src/backend";
 
@@ -726,6 +727,7 @@ function Session({ c, s, u, staff, name, back }) {
               )
             }
           />
+          <QrPanel classId={c.id} session={s} />
           <Text style={S.brand}>REKAP KEHADIRAN</Text>
         </>
       )}

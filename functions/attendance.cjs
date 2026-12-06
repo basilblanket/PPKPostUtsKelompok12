@@ -11,6 +11,7 @@ const {
   fineId,
 } = require("./domain.cjs");
 const { enqueue } = require("./notify.cjs");
+const { verifyQrToken } = require("./qr.cjs");
 const region = "asia-southeast2";
 
 // Membuat catatan hadir + (jika terlambat) tepat satu tagihan denda di dalam
@@ -89,6 +90,15 @@ exports.attendSession = onCall({ region }, async (req) => {
       profile.data(),
       record.exists,
     );
+    if (session.data().qrRequired === true) {
+      if (!req.data?.qrToken) {
+        throw new HttpsError(
+          "failed-precondition",
+          "Sesi ini mewajibkan kode QR. Pindai atau tempel kode QR terlebih dahulu.",
+        );
+      }
+      verifyQrToken(req.data.qrToken, c, s, Date.now());
+    }
     const labId = session.data().labId;
     const lab = labId
       ? (await tx.get(db.doc(`labs/${validId(labId)}`))).data()
@@ -112,6 +122,7 @@ exports.attendSession = onCall({ region }, async (req) => {
         },
         distance: meters,
         ...(labId ? { labId } : {}),
+        ...(session.data().qrRequired === true ? { qrVerified: true } : {}),
       },
     });
     return { result, cls: cls.data(), session: session.data(), meters };

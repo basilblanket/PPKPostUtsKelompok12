@@ -8,6 +8,7 @@ if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 const { getAuth } = require("firebase-admin/auth");
 const { db, projectId, emulator } = require("./admin.cjs");
 const { attendSession, manualAttendance } = require("./attendance.cjs");
+const { issueQrToken, setQrMode } = require("./qr.cjs");
 const { classifyLeave, retryClassification } = require("./ai.cjs");
 const {
   paymentChannels,
@@ -30,6 +31,8 @@ const allowed = new Set(
 const handlers = {
   attendSession,
   manualAttendance,
+  issueQrToken,
+  setQrMode,
   retryClassification,
   paymentChannels,
   createPayment,

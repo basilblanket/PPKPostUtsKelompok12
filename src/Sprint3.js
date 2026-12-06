@@ -15,6 +15,7 @@ import { db } from "../client";
 import LabMap from "./LabMap";
 import { locate, distance, watch } from "./location";
 import { enablePush, disablePush } from "./notifications";
+import QrScanner from "./QrScanner";
 const box = {
   backgroundColor: "#fff",
   borderRadius: 20,
@@ -421,6 +422,35 @@ export function AttendanceScreen({ c, s, u, back }) {
       now - position.timestamp < 60000 &&
       position.accuracy <= Math.min(lab.radius, 100) &&
       meters <= lab.radius;
+  async function submitAttendance(qrToken) {
+    if (s.status !== "terbuka")
+      throw Error("Sesi presensi belum dibuka atau sudah ditutup.");
+    if (!lab || lab.archived) throw Error("Lokasi laboratorium belum tersedia.");
+    if (s.qrRequired && !String(qrToken || "").trim())
+      throw Error("Pindai kode QR atau tempel kode QR terlebih dahulu.");
+    const p = await locate();
+    P(p);
+    try {
+      await callBackend("attendSession", {
+        classId: c.id,
+        sessionId: s.id,
+        location: p,
+        ...(s.qrRequired ? { qrToken: String(qrToken).trim() } : {}),
+      });
+    } catch (e) {
+      if (
+        [
+          "functions/not-found",
+          "functions/unavailable",
+          "functions/internal",
+        ].includes(e.code)
+      )
+        throw Error(
+          "Layanan presensi belum tersedia atau koneksi terganggu. Presensi belum dikonfirmasi; periksa catatan sebelum mencoba kembali.",
+        );
+      throw e;
+    }
+  }
   return (
     <View style={{ gap: 14 }}>
       <Button onPress={back}>‹ Detail sesi</Button>
@@ -489,36 +519,14 @@ export function AttendanceScreen({ c, s, u, back }) {
             {s.status !== "terbuka" && (
               <Text>Sesi belum dibuka atau sudah ditutup.</Text>
             )}
-            <Button
-              onPress={async () => {
-                if (s.status !== "terbuka") throw Error("Sesi tidak terbuka.");
-                if (!lab || lab.archived)
-                  throw Error("Lokasi laboratorium belum tersedia.");
-                const p = await locate();
-                P(p);
-                try {
-                  await callBackend("attendSession", {
-                    classId: c.id,
-                    sessionId: s.id,
-                    location: p,
-                  });
-                } catch (e) {
-                  if (
-                    [
-                      "functions/not-found",
-                      "functions/unavailable",
-                      "functions/internal",
-                    ].includes(e.code)
-                  )
-                    throw Error(
-                      "Layanan presensi belum tersedia atau koneksi terganggu. Presensi belum dikonfirmasi; periksa catatan sebelum mencoba kembali.",
-                    );
-                  throw e;
-                }
-              }}
-            >
-              Catat presensi
-            </Button>
+            {s.qrRequired ? (
+              <QrScanner
+                disabled={s.status !== "terbuka"}
+                onSubmit={submitAttendance}
+              />
+            ) : (
+              <Button onPress={() => submitAttendance()}>Catat presensi</Button>
+            )}
             <Text>
               Lokasi diperiksa ulang saat menyimpan. Presensi berhasil hanya
               setelah server menyetujui.

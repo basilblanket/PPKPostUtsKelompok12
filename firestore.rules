@@ -49,13 +49,13 @@ service cloud.firestore {
      (aslab() && resource.data.owner==uid() && resource.data.archived==true && request.resource.data.archived==false && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['archived']));
    match /sessions/{s}{
     function session(){return get(/databases/$(db)/documents/classes/$(c)/sessions/$(s)).data;}
-    function validSession(d){return d.keys().hasOnly(['title','at','status','labId','radius','classId','classTitle']) && validText(d.title,100) && d.at is timestamp && (!('radius' in d) || (d.radius is number && d.radius>=10 && d.radius<=1000)) && (!('classId' in d) || d.classId==c) && (!('classTitle' in d) || validText(d.classTitle,100)) && d.status in ['terjadwal','terbuka','ditutup','diarsipkan'];}
+    function validSession(d){return d.keys().hasOnly(['title','at','status','labId','radius','classId','classTitle','qrRequired']) && validText(d.title,100) && d.at is timestamp && (!('radius' in d) || (d.radius is number && d.radius>=10 && d.radius<=1000)) && (!('classId' in d) || d.classId==c) && (!('classTitle' in d) || validText(d.classTitle,100)) && (!('qrRequired' in d) || d.qrRequired is bool) && d.status in ['terjadwal','terbuka','ditutup','diarsipkan'];}
     allow read: if sessionAdmin() || member();
     function labValid(d){return d.labId is string && exists(/databases/$(db)/documents/labs/$(d.labId)) && !get(/databases/$(db)/documents/labs/$(d.labId)).data.archived;}
     function placeValid(d){return ('labId' in d && labValid(d)) || (!('labId' in d) && 'latitude' in cls());}
     function future(d){return d.at >= (request.time + duration.value(7,'h')).date() - duration.value(7,'h');}
-    allow create: if sessionAdmin() && validSession(request.resource.data) && placeValid(request.resource.data) && future(request.resource.data) && request.resource.data.status=='terjadwal';
-    allow update: if sessionAdmin() && validSession(request.resource.data) && (request.resource.data.at==resource.data.at || future(request.resource.data)) && (request.resource.data.status=='diarsipkan' || placeValid(request.resource.data));
+    allow create: if sessionAdmin() && validSession(request.resource.data) && !('qrRequired' in request.resource.data) && placeValid(request.resource.data) && future(request.resource.data) && request.resource.data.status=='terjadwal';
+    allow update: if sessionAdmin() && validSession(request.resource.data) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['qrRequired']) && (request.resource.data.at==resource.data.at || future(request.resource.data)) && (request.resource.data.status=='diarsipkan' || placeValid(request.resource.data));
     match /records/{u}{
      allow read: if sessionAdmin() || (member() && u==uid());
      function base(d){return member() && u==uid() && d.created==request.time && d.name==get(/databases/$(db)/documents/profiles/$(u)).data.name;}
