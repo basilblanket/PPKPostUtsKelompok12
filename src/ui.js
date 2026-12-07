@@ -187,6 +187,9 @@ function Badge({ value }) {
     ditolak: ["#ffebe7", "#873c35"],
     terjadwal: ["#eeebff", "#5146aa"],
     ditutup: ["#edf0f6", "#58657b"],
+    "Sesi selesai": ["#edf0f6", "#58657b"],
+    "Tidak hadir (alpa)": ["#ffebe7", "#873c35"],
+    "Tidak hadir (izin ditolak)": ["#ffebe7", "#873c35"],
     Asisten: ["#eeebff", "#5146aa"],
     Asprak: ["#eeebff", "#5146aa"],
     Aslab: ["#fde8f3", "#8a2b62"],
@@ -319,8 +322,7 @@ function act(fn) {
       await fn();
     } catch (e) {
       const codes = {
-        "auth/invalid-credential":
-          "Email atau kata sandi salah. Jika akunmu dibuat lewat Google, masuk dengan tombol Google lalu atur kata sandi di bagian Akun.",
+        "auth/invalid-credential": "Email atau kata sandi salah.",
         "auth/email-already-in-use": "Email sudah terdaftar.",
         "permission-denied": "Akses ditolak atau status data sudah berubah.",
         "auth/network-request-failed": "Gagal terhubung. Periksa koneksi.",

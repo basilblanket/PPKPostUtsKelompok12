@@ -79,10 +79,15 @@ test("satu tagihan per kejadian: ID deterministik", () => {
   assert.equal(fineId("c", "s", "u"), fineId("c", "s", "u"));
   assert.notEqual(fineId("c", "s", "u"), fineId("c", "s2", "u"));
 });
-test("lokasi lab Sprint 4 diprioritaskan, fallback lokasi fisik", () => {
+test("lokasi lab Sprint 4 diprioritaskan, abaikan session.radius, fallback lokasi fisik", () => {
   const cls = { latitude: -7, longitude: 110, radius: 50 };
   assert.equal(attendancePlace(cls, {}, null).radius, 50);
-  assert.equal(attendancePlace(cls, { radius: 80 }, null).radius, 80);
+  assert.equal(attendancePlace(cls, { radius: 80 }, null).radius, 50);
+  assert.equal(
+    attendancePlace({}, { radius: 80 }, { latitude: 1, longitude: 2, radius: 30 })
+      .radius,
+    30,
+  );
   assert.equal(
     attendancePlace({}, {}, { latitude: 1, longitude: 2, radius: 30 }).latitude,
     1,

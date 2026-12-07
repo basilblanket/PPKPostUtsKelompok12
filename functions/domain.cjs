@@ -136,10 +136,10 @@ function attendancePlace(cls, session, lab) {
     return {
       latitude: cls.latitude,
       longitude: cls.longitude,
-      radius: session?.radius ?? cls.radius,
+      radius: cls.radius,
       archived: false,
     };
-  return lab ? { ...lab, radius: session?.radius ?? lab.radius } : null;
+  return lab ? { ...lab } : null;
 }
 function fineId(classId, sessionId, uid) {
   return `${classId}_${sessionId}_${uid}`;

@@ -17,6 +17,8 @@ const {
   handleCallback,
 } = require("./payments.cjs");
 const { lookupUsers } = require("./users.cjs");
+const { updateRoster } = require("./roster.cjs");
+const { syncLabDirectory } = require("./directory.cjs");
 const {
   sessionNotifications,
   leaveNotifications,
@@ -38,6 +40,7 @@ const handlers = {
   createPayment,
   checkPayment,
   lookupUsers,
+  updateRoster,
 };
 async function readBody(req) {
   const chunks = [];
@@ -197,14 +200,36 @@ function listen(group, action) {
     ),
   );
 }
-listen("sessions", (s) => {
-  const parts = s.ref.path.split("/");
-  if (parts.length !== 4 || parts[0] !== "classes") return;
-  return changed(s, "session", sessionNotifications, {
-    c: parts[1],
-    s: parts[3],
-  });
-});
+stops.push(
+  db.collection("classes").onSnapshot(
+    (snap) => {
+      for (const change of snap.docChanges())
+        queue("dir:" + change.doc.id, () => syncLabDirectory(change.doc.id));
+    },
+    (error) =>
+      console.error("Listener classes gagal:", error.code || error.message),
+  ),
+);
+stops.push(
+  db.collectionGroup("sessions").onSnapshot(
+    (snap) => {
+      for (const change of snap.docChanges()) {
+        const parts = change.doc.ref.path.split("/");
+        if (parts.length !== 4 || parts[0] !== "classes") continue;
+        queue("dir:" + parts[1], () => syncLabDirectory(parts[1]));
+        if (change.type !== "removed")
+          queue(change.doc.ref.path, () =>
+            changed(change.doc, "session", sessionNotifications, {
+              c: parts[1],
+              s: parts[3],
+            }),
+          );
+      }
+    },
+    (error) =>
+      console.error("Listener sessions gagal:", error.code || error.message),
+  ),
+);
 listen("records", async (s) => {
   const parts = s.ref.path.split("/");
   if (parts.length !== 6 || parts[0] !== "classes") return;

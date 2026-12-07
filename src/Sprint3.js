@@ -237,8 +237,38 @@ function Activities({ c, labId, now }) {
     </View>
   );
 }
-export function MapsScreen({ u, staff, classes, back }) {
+function DirectoryActivities({ lab, now }) {
+  const cur = lab.currentSession;
+  const next =
+    lab.nextSession && (lab.nextSession.at?.toMillis?.() ?? 0) >= now
+      ? lab.nextSession
+      : null;
+  if (!cur && !next) {
+    return (
+      <Text>
+        Tidak ada sesi berlangsung atau berikutnya untuk laboratorium ini.
+      </Text>
+    );
+  }
+  return (
+    <View style={{ gap: 8 }}>
+      {[
+        ...(cur ? [{ ...cur, label: "Berlangsung" }] : []),
+        ...(next ? [{ ...next, label: "Berikutnya" }] : []),
+      ].map((s, idx) => (
+        <Text key={idx}>
+          {s.label} · {s.title}
+          {"\n"}
+          {s.at?.toDate?.().toLocaleString("id-ID") || "-"} · {s.status}
+        </Text>
+      ))}
+    </View>
+  );
+}
+export function MapsScreen({ u, staff, role, classes, back }) {
+  const isAslab = role === "aslab";
   const data = useRows(() => collection(db, "labs"), "map-labs"),
+    dir = useRows(() => collection(db, "labDirectory"), "map-labDirectory"),
     [position, P] = useState(null),
     [error, E] = useState(""),
     [tracking, T] = useState(false),
@@ -279,15 +309,24 @@ export function MapsScreen({ u, staff, classes, back }) {
       stop?.remove();
     };
   }, [tracking]);
-  // Lokasi fisik (Sprint 3) + laboratorium praktikum berkoordinat (Sprint 4).
+  // Lokasi fisik lama (Sprint 3) + direktori publik laboratorium (Sprint 4).
+  const dirRows = (dir.rows || []).filter(
+    (d) =>
+      !d.archived &&
+      Number.isFinite(d.latitude) &&
+      Number.isFinite(d.longitude),
+  );
+  const dirIds = new Set(dirRows.map((d) => d.id));
   const labs = [
       ...(data.rows || []).filter((l) => !l.archived),
+      ...dirRows.map((d) => ({ ...d, id: "dir:" + d.id, classId: d.id })),
       ...classes
-        .filter((c) => Number.isFinite(c.latitude))
+        .filter((c) => !dirIds.has(c.id) && Number.isFinite(c.latitude))
         .map((c) => ({
           id: "class:" + c.id,
           classId: c.id,
           title: c.title,
+          course: c.course || "",
           latitude: c.latitude,
           longitude: c.longitude,
           radius: c.radius,
@@ -300,10 +339,10 @@ export function MapsScreen({ u, staff, classes, back }) {
       <Button onPress={back}>‹ Kembali ke kelas</Button>
       <Text style={title}>Peta & Laboratorium</Text>
       <Text>
-        Pilih marker atau laboratorium. Aktivitas ditampilkan untuk kelas yang
-        dapat Anda akses.
+        Pilih marker atau laboratorium untuk melihat lokasi serta jadwal
+        praktikum berlangsung dan berikutnya.
       </Text>
-      <Info data={data} />
+      <Info data={data.error ? data : dir.error ? dir : data} />
       <Button
         onPress={() => {
           E("");
@@ -321,8 +360,8 @@ export function MapsScreen({ u, staff, classes, back }) {
           {Math.round(position.accuracy)} m
         </Text>
       )}
-      {!labs.length && data.rows && (
-        <Text>Belum ada laboratorium. Asisten dapat menambahkan lokasi.</Text>
+          {!labs.length && data.rows && dir.rows && (
+        <Text>Belum ada laboratorium. Aslab dapat menambahkan lokasi.</Text>
       )}
       {labs.map((l) => (
         <Pressable
@@ -342,22 +381,26 @@ export function MapsScreen({ u, staff, classes, back }) {
             {lab.latitude}, {lab.longitude} · radius {lab.radius} m
           </Text>
           {lab.classId
-            ? classes
-                .filter((c) => c.id === lab.classId)
-                .map((c) => (
-                  <Activities key={c.id} c={c} labId={null} now={now} />
-                ))
+            ? lab.currentSession !== undefined || lab.nextSession !== undefined
+              ? <DirectoryActivities lab={lab} now={now} />
+              : classes
+                  .filter((c) => c.id === lab.classId)
+                  .map((c) => (
+                    <Activities key={c.id} c={c} labId={null} now={now} />
+                  ))
             : classes.map((c) => (
                 <Activities key={c.id} c={c} labId={lab.id} now={now} />
               ))}
-          {!classes.length && <Text>Belum ada kelas terkait akun Anda.</Text>}
-          {staff && !lab.classId && lab.owner === u.uid && (
+          {!lab.classId && !classes.length && (
+            <Text>Belum ada kelas terkait akun Anda.</Text>
+          )}
+          {isAslab && !lab.classId && lab.owner === u.uid && (
             <Button onPress={() => D(lab)}>Edit lokasi dan radius</Button>
           )}
         </View>
       )}
-      {staff && <Button onPress={() => D(null)}>Tambah laboratorium</Button>}
-      {editing !== undefined && (
+      {isAslab && <Button onPress={() => D(null)}>Tambah laboratorium</Button>}
+      {isAslab && editing !== undefined && (
         <LabEditor
           key={editing?.id || "new"}
           lab={editing}
@@ -381,7 +424,7 @@ export function AttendanceScreen({ c, s, u, back }) {
         title: c.location || c.title,
         latitude: c.latitude,
         longitude: c.longitude,
-        radius: s.radius ?? c.radius,
+        radius: c.radius,
         archived: false,
       });
       return;
@@ -392,15 +435,10 @@ export function AttendanceScreen({ c, s, u, back }) {
     }
     return onSnapshot(
       doc(db, "labs", s.labId),
-      (d) =>
-        L(
-          d.exists()
-            ? { ...d.data(), radius: s.radius ?? d.data().radius }
-            : null,
-        ),
+      (d) => L(d.exists() ? d.data() : null),
       (e) => E(e.message),
     );
-  }, [s.labId, s.radius, c.latitude, c.longitude, c.radius]);
+  }, [s.labId, c.latitude, c.longitude, c.radius]);
   useEffect(
     () =>
       onSnapshot(
@@ -487,7 +525,11 @@ export function AttendanceScreen({ c, s, u, back }) {
                   : record.attendance
                     ? " (tepat waktu)"
                     : "")
-              : "Pengajuan izin sudah tercatat"}{" "}
+              : record.decision === "ditolak"
+                ? "Tidak hadir (izin ditolak)"
+                : record.decision === "diterima"
+                  ? "Izin (tidak hadir)"
+                  : "Pengajuan izin menunggu keputusan"}{" "}
             ·{" "}
             {record.created?.toDate().toLocaleString("id-ID") ||
               "Menunggu server"}
@@ -517,7 +559,11 @@ export function AttendanceScreen({ c, s, u, back }) {
               </Text>
             )}
             {s.status !== "terbuka" && (
-              <Text>Sesi belum dibuka atau sudah ditutup.</Text>
+              <Text>
+                {s.status === "ditutup"
+                  ? "Tidak hadir (alpa) — sesi telah ditutup."
+                  : "Sesi belum dibuka."}
+              </Text>
             )}
             {s.qrRequired ? (
               <QrScanner

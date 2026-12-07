@@ -12,13 +12,7 @@ test("hasPasswordLogin: mendeteksi provider password dengan benar", () => {
   assert.equal(hasPasswordLogin({}), false);
   assert.equal(hasPasswordLogin({ providerData: [] }), false);
   assert.equal(
-    hasPasswordLogin({ providerData: [{ providerId: "google.com" }] }),
-    false,
-  );
-  assert.equal(
-    hasPasswordLogin({
-      providerData: [{ providerId: "google.com" }, { providerId: "password" }],
-    }),
+    hasPasswordLogin({ providerData: [{ providerId: "password" }] }),
     true,
   );
 });
@@ -60,42 +54,14 @@ test("validatePasswordChange: wajib password lama, validasi baru, dan harus berb
   );
 });
 
-test("passwordErrorMessage: memetakan seluruh kode error Firebase ke bahasa Indonesia", () => {
-  assert.match(
-    passwordErrorMessage({ code: "auth/operation-not-allowed" }),
-    /Firebase Console/,
-  );
+test("passwordErrorMessage: memetakan kode error Firebase ke bahasa Indonesia", () => {
   assert.match(
     passwordErrorMessage({ code: "auth/weak-password" }),
     /lemah/,
   );
   assert.match(
-    passwordErrorMessage({ code: "auth/provider-already-linked" }),
-    /sudah/,
-  );
-  assert.match(
-    passwordErrorMessage({ code: "auth/email-already-in-use" }),
-    /Email/,
-  );
-  assert.match(
-    passwordErrorMessage({ code: "auth/credential-already-in-use" }),
-    /Kredensial/,
-  );
-  assert.match(
     passwordErrorMessage({ code: "auth/requires-recent-login" }),
     /terlalu lama|Masuk ulang/,
-  );
-  assert.match(
-    passwordErrorMessage({ code: "auth/popup-blocked" }),
-    /Pop-up/,
-  );
-  assert.match(
-    passwordErrorMessage({ code: "auth/popup-closed-by-user" }),
-    /ditutup/,
-  );
-  assert.match(
-    passwordErrorMessage({ code: "auth/cancelled-popup-request" }),
-    /dibatalkan/,
   );
   assert.match(
     passwordErrorMessage({ code: "auth/network-request-failed" }),

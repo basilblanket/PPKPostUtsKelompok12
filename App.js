@@ -16,8 +16,6 @@ import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
-  GoogleAuthProvider,
-  signInWithPopup,
   signOut,
 } from "firebase/auth";
 import {
@@ -187,15 +185,6 @@ function Login() {
             title={reg ? "Sudah punya akun" : "Daftar sebagai praktikan"}
             onPress={() => R(!reg)}
           />
-          {Platform.OS === "web" && (
-            <Btn
-              tone="quiet"
-              title="Masuk dengan Google"
-              onPress={act(async () => {
-                await signInWithPopup(auth, new GoogleAuthProvider());
-              })}
-            />
-          )}
         </Card>
       </View>
     </View>
@@ -405,7 +394,7 @@ function Home({ u, role, name }) {
   if (page === "maps")
     content = (
       <MapsScreen
-        {...{ u, staff }}
+        {...{ u, staff, role }}
         classes={rows}
         back={() => go("classes")}
       />
@@ -667,10 +656,13 @@ function Editor({ c, s, save }) {
     </Fold>
   );
 }
-// Label kehadiran: izin yang disetujui tetap "tidak hadir dengan izin".
+// Label kehadiran: izin yang disetujui tetap "izin (tidak hadir)";
+// izin ditolak tampil "Tidak hadir (izin ditolak)".
 function recordLabel(r) {
   if (r.kind === "hadir") return r.attendance || "hadir";
-  return r.decision === "diterima" ? "izin (tidak hadir)" : r.decision;
+  if (r.decision === "diterima") return "izin (tidak hadir)";
+  if (r.decision === "ditolak") return "Tidak hadir (izin ditolak)";
+  return r.decision;
 }
 function Session({ c, s, u, staff, name, back }) {
   const path = ["classes", c.id, "sessions", s.id],
@@ -717,20 +709,24 @@ function Session({ c, s, u, staff, name, back }) {
       />
       {staff && (
         <>
-          <Btn
-            title={s.status === "terbuka" ? "Tutup sesi" : "Buka sesi"}
-            onPress={() =>
-              confirm(
-                s.status === "terbuka"
-                  ? "Tutup sesi? Praktikan tidak dapat presensi lagi."
-                  : "Buka sesi? Praktikan terkait akan diberi notifikasi.",
-                () =>
-                  updateDoc(ref, {
-                    status: s.status === "terbuka" ? "ditutup" : "terbuka",
-                  }),
-              )
-            }
-          />
+          {s.status === "ditutup" ? (
+            <Badge value="Sesi selesai" />
+          ) : (
+            <Btn
+              title={s.status === "terbuka" ? "Tutup sesi" : "Buka sesi"}
+              onPress={() =>
+                confirm(
+                  s.status === "terbuka"
+                    ? "Tutup sesi? Praktikan tidak dapat presensi lagi."
+                    : "Buka sesi? Praktikan terkait akan diberi notifikasi.",
+                  () =>
+                    updateDoc(ref, {
+                      status: s.status === "terbuka" ? "ditutup" : "terbuka",
+                    }),
+                )
+              }
+            />
+          )}
           <QrPanel classId={c.id} session={s} />
           <Text style={S.brand}>REKAP KEHADIRAN</Text>
         </>
@@ -742,7 +738,11 @@ function Session({ c, s, u, staff, name, back }) {
               ["#e7f4ef", rows.filter((r) => r.kind === "hadir" && !r.late).length, "Tepat waktu"],
               ["#ffebe7", rows.filter((r) => r.late).length, "Terlambat"],
               ["#fff1d3", rows.filter((r) => r.kind === "izin").length, "Pengajuan izin"],
-              ["#edf0f8", missing.length, "Belum presensi"],
+              [
+                s.status === "ditutup" ? "#ffebe7" : "#edf0f8",
+                missing.length,
+                s.status === "ditutup" ? "Tidak hadir (alpa)" : "Belum presensi",
+              ],
             ].map(([bg, n, label]) => (
               <View
                 key={label}
@@ -762,7 +762,7 @@ function Session({ c, s, u, staff, name, back }) {
             ))}
           </View>
         )}
-        {!rows.length && (
+        {!rows.length && (staff || s.status !== "ditutup") && (
           <Note>Belum ada catatan kehadiran untuk sesi ini.</Note>
         )}
         {rows.map((r) => (
@@ -830,13 +830,20 @@ function Session({ c, s, u, staff, name, back }) {
           </Card>
         ))}
         {staff && !!missing.length && (
-          <Fold title={`Belum presensi (${missing.length})`}>
+          <Fold
+            title={`${
+              s.status === "ditutup" ? "Tidak hadir (alpa)" : "Belum presensi"
+            } (${missing.length})`}
+          >
             {missing.map((m) => (
               <View
                 key={m}
                 style={[S.row, { justifyContent: "space-between", flexWrap: "wrap" }]}
               >
                 <Text style={{ flex: 1 }}>{names[m] || m}</Text>
+                {s.status === "ditutup" && (
+                  <Badge value="Tidak hadir (alpa)" />
+                )}
                 {s.status === "terbuka" && (
                   <Btn
                     tone="quiet"
@@ -862,8 +869,16 @@ function Session({ c, s, u, staff, name, back }) {
           <>
             {s.status === "terbuka" ? (
               <Btn title="Buka halaman presensi" onPress={() => Attend(true)} />
+            ) : s.status === "ditutup" ? (
+              <Card>
+                <Badge value="Tidak hadir (alpa)" />
+                <Text style={S.small}>
+                  Sesi telah ditutup dan Anda tidak mencatat kehadiran pada sesi
+                  ini.
+                </Text>
+              </Card>
             ) : (
-              <Note>Presensi tidak dibuka.</Note>
+              <Note>Presensi belum dibuka.</Note>
             )}
             {s.status !== "ditutup" && (
               <Card>

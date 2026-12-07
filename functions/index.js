@@ -8,7 +8,10 @@ Object.assign(
   require("./ai.cjs"),
   require("./push.cjs"),
   require("./users.cjs"),
+  require("./roster.cjs"),
   {
+    labDirectoryOnClass: require("./directory.cjs").labDirectoryOnClass,
+    labDirectoryOnSession: require("./directory.cjs").labDirectoryOnSession,
     issueQrToken: qr.issueQrToken,
     setQrMode: qr.setQrMode,
     paymentChannels: payments.paymentChannels,

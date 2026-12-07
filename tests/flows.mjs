@@ -55,17 +55,29 @@ try {
   await assertFails(setDoc(doc(p, c), { ...cls, owner: "p" }));
   await assertFails(setDoc(doc(a, c), { ...cls, owner: "a" }));
   await setDoc(doc(L, c), cls);
-  await updateDoc(doc(L, c), { aspraks: ["a"] });
+  await assertFails(updateDoc(doc(L, c), { aspraks: ["a"] }));
+  await assertFails(updateDoc(doc(L, c), { members: ["p"] }));
   await assertFails(updateDoc(doc(a, c), { members: ["p"] }));
-  await updateDoc(doc(L, c), { members: ["p"] });
-  await updateDoc(doc(L, c), { members: ["p", "q"] });
-  await assertFails(updateDoc(doc(L, c), { members: ["p", "q", "p"] }));
+  await assertFails(updateDoc(doc(L, c), { fineAmount: 500 }));
+  await env.withSecurityRulesDisabled((ctx) =>
+    updateDoc(doc(ctx.firestore(), c), { aspraks: ["a"], members: ["p", "q"] }),
+  );
   await assertFails(updateDoc(doc(L, c), { owner: "b" }));
   await assertFails(updateDoc(doc(L, c), { graceMinutes: -5 }));
   await assertFails(getDoc(doc(p, "fines/x")));
-  await setDoc(doc(a, "labs/test"), {
+  await assertFails(
+    setDoc(doc(a, "labs/test"), {
+      title: "Lab Test",
+      owner: "a",
+      latitude: -7,
+      longitude: 110,
+      radius: 100,
+      archived: false,
+    }),
+  );
+  await setDoc(doc(L, "labs/test"), {
     title: "Lab Test",
-    owner: "a",
+    owner: "L",
     latitude: -7,
     longitude: 110,
     radius: 100,
@@ -79,6 +91,15 @@ try {
       longitude: 0,
       radius: 100,
       archived: false,
+    }),
+  );
+  await assertFails(
+    setDoc(doc(a, c + "/sessions/radiusDenied"), {
+      title: "Radius Denied",
+      labId: "test",
+      at: Timestamp.now(),
+      status: "terjadwal",
+      radius: 50,
     }),
   );
   await assertFails(
@@ -96,6 +117,7 @@ try {
     at: Timestamp.now(),
     status: "terjadwal",
   });
+  await assertFails(updateDoc(doc(a, s), { radius: 50 }));
   await assertFails(updateDoc(doc(a, s), { qrRequired: true }));
   await assertFails(updateDoc(doc(L, s), { qrRequired: true }));
   await env.withSecurityRulesDisabled((ctx) =>
@@ -176,6 +198,7 @@ try {
       }),
   );
   await updateDoc(doc(a, s), { status: "ditutup" });
+  await assertFails(updateDoc(doc(a, s), { status: "terbuka" }));
   const concurrent = c + "/sessions/concurrent";
   await setDoc(doc(a, concurrent), {
     title: "Concurrent",
@@ -184,12 +207,31 @@ try {
     status: "terjadwal",
   });
   await updateDoc(doc(a, concurrent), { status: "terbuka" });
+  await assertFails(updateDoc(doc(a, concurrent), { status: "terjadwal" }));
   const attempts = await Promise.allSettled([
     setDoc(doc(p, concurrent + "/records/p"), hadir),
     setDoc(doc(p, concurrent + "/records/p"), hadir),
   ]);
   assert.equal(attempts.filter((x) => x.status === "fulfilled").length, 0);
-  await updateDoc(doc(L, c), { members: ["p"] });
+  await assertFails(
+    setDoc(doc(L, "labDirectory/lab"), { title: "Algoritma", archived: false }),
+  );
+  await assertFails(
+    setDoc(doc(a, "labDirectory/lab"), { title: "Algoritma", archived: false }),
+  );
+  await assertFails(
+    setDoc(doc(p, "labDirectory/lab"), { title: "Algoritma", archived: false }),
+  );
+  await env.withSecurityRulesDisabled((ctx) =>
+    setDoc(doc(ctx.firestore(), "labDirectory/lab"), {
+      title: "Algoritma",
+      archived: false,
+    }),
+  );
+  assert.equal((await getDoc(doc(p, "labDirectory/lab"))).data().title, "Algoritma");
+  await env.withSecurityRulesDisabled((ctx) =>
+    updateDoc(doc(ctx.firestore(), c), { members: ["p"] }),
+  );
   await assertFails(getDoc(doc(q, r + "q")));
   await updateDoc(doc(L, c), { archived: true });
   await assertFails(setDoc(doc(p, concurrent + "/records/p"), hadir));

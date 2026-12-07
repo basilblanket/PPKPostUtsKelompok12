@@ -142,10 +142,26 @@ async function applyVerified(orderId, detail) {
 // Daftar metode pembayaran aktif di merchant Tripay.
 exports.paymentChannels = onCall({ region, secrets }, async (req) => {
   if (!req.auth) throw new HttpsError("unauthenticated", "Silakan masuk.");
+  let amount = null;
+  if (req.data?.fineId !== undefined && req.data?.fineId !== null && req.data?.fineId !== "") {
+    const id = validId(req.data.fineId);
+    const fine = (await getFirestore().doc(`fines/${id}`).get()).data();
+    if (!fine || fine.uid !== req.auth.uid)
+      throw new HttpsError("permission-denied", "Tagihan tidak ditemukan.");
+    amount = fine.amount;
+  }
   const list = await tripay("merchant/payment-channel");
   return {
     channels: list
-      .filter((c) => c.active)
+      .filter((c) => {
+        if (!c.active) return false;
+        if (amount === null) return true;
+        const min = c.minimum_amount != null ? Number(c.minimum_amount) : null;
+        const max = c.maximum_amount != null ? Number(c.maximum_amount) : null;
+        if (Number.isFinite(min) && min > 0 && amount < min) return false;
+        if (Number.isFinite(max) && max > 0 && amount > max) return false;
+        return true;
+      })
       .map((c) => ({
         code: c.code,
         name: c.name,

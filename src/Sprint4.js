@@ -150,8 +150,8 @@ function labErrors(r) {
   if (!Number.isFinite(rad) || rad < 10 || rad > 1000)
     e.push("radius 10–1000 m");
   if (!Number.isInteger(g) || g < 0 || g > 240) e.push("toleransi 0–240 menit");
-  if (!Number.isInteger(f) || f < 0 || f > 1000000)
-    e.push("denda 0–1.000.000");
+  if (!Number.isInteger(f) || f < 0 || f > 1000000 || (f > 0 && f < 1000))
+    e.push("denda 0 atau 1.000–1.000.000");
   return e;
 }
 function labDoc(r, course, uid) {
@@ -772,50 +772,56 @@ function BulkPeople({ kind, labs, target, onDone }) {
             onPress={act(async () => {
               if (!accepted.length)
                 throw Error("Tidak ada baris valid yang diterima.");
-              const next = new Map(
-                labs.map((l) => [
-                  l.id,
-                  { members: [...l.members], aspraks: [...(l.aspraks || [])] },
-                ]),
+              const simulated = new Map(
+                labs.map((l) => [l.id, [...l.members]]),
               );
+              const items = [];
               for (const x of accepted) {
-                const t = next.get(x.labId),
-                  lab = labs.find((l) => l.id === x.labId);
+                const lab = labs.find((l) => l.id === x.labId);
                 if (kind === "asprak") {
-                  if (!t.aspraks.includes(x.user.uid)) t.aspraks.push(x.user.uid);
-                } else {
-                  for (const l of labs)
-                    if (
-                      l.id !== x.labId &&
-                      (l.course || "") === (lab.course || "")
-                    ) {
-                      const o = next.get(l.id);
-                      o.members = o.members.filter((m) => m !== x.user.uid);
-                    }
-                  if (!t.members.includes(x.user.uid)) t.members.push(x.user.uid);
-                }
-              }
-              const b = writeBatch(db);
-              let n = 0;
-              for (const l of labs) {
-                const t = next.get(l.id);
-                if (t.members.length > 200)
-                  throw Error(`${l.title} melebihi 200 praktikan.`);
-                if (t.aspraks.length > 20)
-                  throw Error(`${l.title} melebihi 20 asprak.`);
-                if (
-                  t.members.join() !== l.members.join() ||
-                  t.aspraks.join() !== (l.aspraks || []).join()
-                ) {
-                  b.update(doc(db, "classes", l.id), {
-                    members: t.members,
-                    aspraks: t.aspraks,
+                  items.push({
+                    action: "addAsprak",
+                    classId: x.labId,
+                    uid: x.user.uid,
                   });
-                  n++;
+                } else {
+                  const other = labs.find(
+                    (l) =>
+                      l.id !== x.labId &&
+                      (l.course || "") === (lab.course || "") &&
+                      (simulated.get(l.id) || []).includes(x.user.uid),
+                  );
+                  if (other) {
+                    items.push({
+                      action: "moveMember",
+                      fromClassId: other.id,
+                      toClassId: x.labId,
+                      uid: x.user.uid,
+                    });
+                    simulated.set(
+                      other.id,
+                      simulated.get(other.id).filter((m) => m !== x.user.uid),
+                    );
+                  } else {
+                    items.push({
+                      action: "addMember",
+                      classId: x.labId,
+                      uid: x.user.uid,
+                    });
+                  }
+                  const targetList = simulated.get(x.labId) || [];
+                  if (!targetList.includes(x.user.uid))
+                    targetList.push(x.user.uid);
+                  simulated.set(x.labId, targetList);
                 }
               }
-              await b.commit();
-              D(`${accepted.length} ${label} tersimpan pada ${n} laboratorium.`);
+              const res = await callBackend("updateRoster", {
+                action: "batch",
+                items,
+              });
+              D(
+                `${accepted.length} ${label} tersimpan pada ${res.updatedClasses} laboratorium.`,
+              );
               R(null);
             })}
           />
@@ -833,24 +839,30 @@ export function MembersPanel({ c, labs, manage }) {
   const names = useNames([...c.members, ...(c.aspraks || [])]);
   const [who, W] = useState(""),
     [kind, K] = useState("praktikan"),
-    [moving, M] = useState(null);
+    [moving, M] = useState(null),
+    [movingAsprak, MA] = useState(null);
   const siblings = labs.filter(
     (l) => l.id !== c.id && (l.course || "") === (c.course || ""),
   );
   const others = siblings.length ? siblings : labs.filter((l) => l.id !== c.id);
+  const allOtherLabs = labs.filter((l) => l.id !== c.id);
   async function move(uid, to) {
-    const target = labs.find((l) => l.id === to);
-    if (target.members.includes(uid))
-      throw Error("Praktikan sudah ada di laboratorium tujuan.");
-    if (target.members.length >= 200)
-      throw Error("Laboratorium tujuan penuh.");
-    const b = writeBatch(db);
-    b.update(doc(db, "classes", c.id), {
-      members: c.members.filter((m) => m !== uid),
+    await callBackend("updateRoster", {
+      action: "moveMember",
+      fromClassId: c.id,
+      toClassId: to,
+      uid,
     });
-    b.update(doc(db, "classes", to), { members: [...target.members, uid] });
-    await b.commit();
     M(null);
+  }
+  async function moveAsprak(uid, to) {
+    await callBackend("updateRoster", {
+      action: "moveAsprak",
+      fromClassId: c.id,
+      toClassId: to,
+      uid,
+    });
+    MA(null);
   }
   return (
     <>
@@ -877,8 +889,10 @@ export function MembersPanel({ c, labs, manage }) {
                   title="Keluarkan"
                   onPress={() =>
                     confirm("Keluarkan praktikan dari laboratorium ini?", () =>
-                      updateDoc(doc(db, "classes", c.id), {
-                        members: c.members.filter((m) => m !== id),
+                      callBackend("updateRoster", {
+                        action: "removeMember",
+                        classId: c.id,
+                        uid: id,
                       }),
                     )
                   }
@@ -907,20 +921,52 @@ export function MembersPanel({ c, labs, manage }) {
       <Fold title={`Asprak (${(c.aspraks || []).length})`}>
         {!(c.aspraks || []).length && <Note>Belum ada asprak.</Note>}
         {(c.aspraks || []).map((id) => (
-          <View key={id} style={[S.row, { justifyContent: "space-between" }]}>
-            <Text style={{ flex: 1 }}>{names[id] || id}</Text>
+          <View
+            key={id}
+            style={{ borderBottomWidth: 1, borderColor: border, paddingBottom: 10, gap: 6 }}
+          >
+            <Text style={{ fontWeight: "600" }}>{names[id] || id}</Text>
             {manage && (
-              <Btn
-                tone="quiet"
-                title="Lepas"
-                onPress={() =>
-                  confirm("Lepas asprak dari laboratorium ini?", () =>
-                    updateDoc(doc(db, "classes", c.id), {
-                      aspraks: c.aspraks.filter((m) => m !== id),
-                    }),
-                  )
-                }
-              />
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                <Btn
+                  tone="quiet"
+                  title={
+                    movingAsprak === id ? "Batal pindah" : "Pindahkan ke lab lain"
+                  }
+                  onPress={() => MA(movingAsprak === id ? null : id)}
+                />
+                <Btn
+                  tone="quiet"
+                  title="Lepas"
+                  onPress={() =>
+                    confirm("Lepas asprak dari laboratorium ini?", () =>
+                      callBackend("updateRoster", {
+                        action: "removeAsprak",
+                        classId: c.id,
+                        uid: id,
+                      }),
+                    )
+                  }
+                />
+              </View>
+            )}
+            {manage && movingAsprak === id && (
+              <View style={{ gap: 8 }}>
+                <Text style={S.small}>Pilih laboratorium tujuan:</Text>
+                {!allOtherLabs.length && (
+                  <Note>Belum ada laboratorium lain.</Note>
+                )}
+                <Pills
+                  value=""
+                  options={allOtherLabs.map((l) => [l.id, l.title])}
+                  onChange={(to) =>
+                    confirm(
+                      `Pindahkan ${names[id] || "asprak"} ke ${labs.find((l) => l.id === to)?.title}? Jadwal tidak ikut dipindah.`,
+                      () => moveAsprak(id, to),
+                    )
+                  }
+                />
+              </View>
             )}
           </View>
         ))}
@@ -949,25 +995,34 @@ export function MembersPanel({ c, labs, manage }) {
                 kind,
               );
               if (st.error) throw Error("Tidak dapat ditambahkan: " + st.error);
-              if (kind === "asprak")
-                await updateDoc(doc(db, "classes", c.id), {
-                  aspraks: [...(c.aspraks || []), user.uid],
+              if (kind === "asprak") {
+                await callBackend("updateRoster", {
+                  action: "addAsprak",
+                  classId: c.id,
+                  uid: user.uid,
                 });
-              else {
-                const b = writeBatch(db);
-                for (const l of labs)
-                  if (
+              } else {
+                const other = labs.find(
+                  (l) =>
                     l.id !== c.id &&
                     (l.course || "") === (c.course || "") &&
-                    l.members.includes(user.uid)
-                  )
-                    b.update(doc(db, "classes", l.id), {
-                      members: l.members.filter((m) => m !== user.uid),
-                    });
-                b.update(doc(db, "classes", c.id), {
-                  members: [...c.members, user.uid],
-                });
-                await b.commit();
+                    l.members.includes(user.uid),
+                );
+                await callBackend(
+                  "updateRoster",
+                  other
+                    ? {
+                        action: "moveMember",
+                        fromClassId: other.id,
+                        toClassId: c.id,
+                        uid: user.uid,
+                      }
+                    : {
+                        action: "addMember",
+                        classId: c.id,
+                        uid: user.uid,
+                      },
+                );
               }
               W("");
             })}
@@ -1110,15 +1165,25 @@ function HistoryRow({ s, lab }) {
     getDocs(collection(db, "classes", s.classId, "sessions", s.id, "records"))
       .then((snap) => {
         const r = snap.docs.map((d) => d.data());
-        C({
-          hadir: r.filter((x) => x.kind === "hadir").length,
-          telat: r.filter((x) => x.late).length,
-          izin: r.filter((x) => x.kind === "izin" && x.decision === "diterima")
-            .length,
-        });
+        const hadir = r.filter((x) => x.kind === "hadir").length;
+        const telat = r.filter((x) => x.late).length;
+        const izin = r.filter(
+          (x) => x.kind === "izin" && x.decision === "diterima",
+        ).length;
+        const izinDitolak = r.filter(
+          (x) => x.kind === "izin" && x.decision === "ditolak",
+        ).length;
+        const menunggu = r.filter(
+          (x) => x.kind === "izin" && x.decision === "menunggu",
+        ).length;
+        const alpa = Math.max(
+          0,
+          (lab?.members?.length || 0) - hadir - izin - izinDitolak - menunggu,
+        );
+        C({ hadir, telat, izin, izinDitolak, menunggu, alpa });
       })
       .catch(() => C(false));
-  }, [s.id]);
+  }, [s.id, lab?.members?.length]);
   return (
     <View style={{ borderBottomWidth: 1, borderColor: border, paddingVertical: 10, gap: 3 }}>
       <Text style={{ fontWeight: "700" }}>
@@ -1130,7 +1195,7 @@ function HistoryRow({ s, lab }) {
           ? "Menghitung kehadiran…"
           : count === false
             ? "Rekap tidak dapat dibaca."
-            : `${count.hadir} hadir (${count.telat} terlambat) · ${count.izin} izin diterima · ${lab ? lab.members.length - count.hadir - count.izin : 0} tanpa keterangan`}
+            : `${count.hadir} hadir (${count.telat} terlambat) · ${count.izin} izin (tidak hadir) · ${count.izinDitolak} izin ditolak · ${count.alpa} alpa${count.menunggu ? ` · ${count.menunggu} menunggu` : ""}`}
       </Text>
     </View>
   );
@@ -1326,13 +1391,14 @@ export function FinesScreen({ u }) {
   );
   const [msg, M] = useState(""),
     [paying, Pay] = useState(null),
-    [channels, Ch] = useState(null);
+    [channelsByFine, Ch] = useState({});
   async function choose(f) {
     if (paying === f.id) return Pay(null);
     Pay(f.id);
-    if (!channels)
+    if (!channelsByFine[f.id])
       try {
-        Ch((await callBackend("paymentChannels", {})).channels);
+        const res = await callBackend("paymentChannels", { fineId: f.id });
+        Ch((prev) => ({ ...prev, [f.id]: res.channels || [] }));
       } catch (e) {
         Pay(null);
         throw e;
@@ -1393,11 +1459,15 @@ export function FinesScreen({ u }) {
           {paying === f.id && (
             <View style={{ gap: 8 }}>
               <Text style={{ fontWeight: "600" }}>Pilih metode pembayaran</Text>
-              {!channels && <Text>Memuat metode pembayaran…</Text>}
-              {channels && !channels.length && (
-                <Note>Belum ada metode pembayaran aktif di merchant Tripay.</Note>
+              {!channelsByFine[f.id] && <Text>Memuat metode pembayaran…</Text>}
+              {channelsByFine[f.id] && !channelsByFine[f.id].length && (
+                <Note>
+                  Tidak ada metode pembayaran Tripay yang sesuai dengan nominal{" "}
+                  {rupiah(f.amount)}. Hubungi Aslab untuk penyesuaian nominal
+                  atau bantuan pembayaran.
+                </Note>
               )}
-              {channels?.map((ch) => (
+              {channelsByFine[f.id]?.map((ch) => (
                 <Pressable
                   key={ch.code}
                   accessibilityRole="button"

@@ -11,8 +11,8 @@ service cloud.firestore {
   match /labs/{lab}{
    function valid(d){return d.keys().hasOnly(['title','owner','latitude','longitude','radius','archived','name','building','updatedAt']) && validText(d.title,100) && d.latitude is number && d.latitude>=-90 && d.latitude<=90 && d.longitude is number && d.longitude>=-180 && d.longitude<=180 && d.radius is number && d.radius>=10 && d.radius<=1000 && d.archived is bool;}
    allow read: if signed();
-   allow create: if (staff() || aslab()) && valid(request.resource.data) && request.resource.data.owner==uid() && !request.resource.data.archived;
-   allow update: if (staff() || aslab()) && resource.data.owner==uid() && valid(request.resource.data) && request.resource.data.owner==uid();
+   allow create: if aslab() && valid(request.resource.data) && request.resource.data.owner==uid() && !request.resource.data.archived;
+   allow update: if aslab() && resource.data.owner==uid() && valid(request.resource.data) && request.resource.data.owner==uid();
   }
   match /profiles/{u}{
    match /devices/{device}{
@@ -40,23 +40,24 @@ service cloud.firestore {
    function member(){return signed() && !staff() && !aslab() && uid() in cls().members && !cls().archived;}
    function optText(d,k,n){return !(k in d) || (d[k] is string && d[k].size()<=n);}
    function validPlace(d){return !('latitude' in d) || (d.latitude is number && d.latitude>=-90 && d.latitude<=90 && d.longitude is number && d.longitude>=-180 && d.longitude<=180 && d.radius is number && d.radius>=10 && d.radius<=1000);}
-   function validPolicy(d){return (!('graceMinutes' in d) || (d.graceMinutes is int && d.graceMinutes>=0 && d.graceMinutes<=240)) && (!('fineAmount' in d) || (d.fineAmount is int && d.fineAmount>=0 && d.fineAmount<=1000000));}
+   function validPolicy(d){return (!('graceMinutes' in d) || (d.graceMinutes is int && d.graceMinutes>=0 && d.graceMinutes<=240)) && (!('fineAmount' in d) || (d.fineAmount is int && (d.fineAmount==0 || (d.fineAmount>=1000 && d.fineAmount<=1000000))));}
    function validClass(d){return d.keys().hasOnly(['title','owner','members','archived','course','location','latitude','longitude','radius','graceMinutes','fineAmount','aspraks']) && validText(d.title,100) && uniqueList(d.members,200) && d.archived is bool && optText(d,'course',100) && optText(d,'location',150) && validPlace(d) && validPolicy(d) && (!('aspraks' in d) || uniqueList(d.aspraks,20));}
    allow read: if signed() && ((aslab() && resource.data.owner==uid()) || (staff() && (resource.data.owner==uid() || uid() in resource.data.get('aspraks',[]))) || uid() in resource.data.members);
    allow create: if aslab() && validClass(request.resource.data) && request.resource.data.owner==uid() && request.resource.data.members==[] && request.resource.data.get('aspraks',[])==[] && !request.resource.data.archived;
-   // Distribusi praktikan/asprak dan konfigurasi lab hanya oleh Aslab pemilik.
-   allow update: if (manager() && validClass(request.resource.data) && request.resource.data.owner==uid()) ||
+   // Distribusi praktikan/asprak melalui backend (updateRoster); konfigurasi lab oleh Aslab pemilik.
+   allow update: if (manager() && validClass(request.resource.data) && request.resource.data.owner==uid() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['members','aspraks'])) ||
      // Aslab pemilik memulihkan lab yang diarsipkan (hanya field archived).
      (aslab() && resource.data.owner==uid() && resource.data.archived==true && request.resource.data.archived==false && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['archived']));
    match /sessions/{s}{
     function session(){return get(/databases/$(db)/documents/classes/$(c)/sessions/$(s)).data;}
-    function validSession(d){return d.keys().hasOnly(['title','at','status','labId','radius','classId','classTitle','qrRequired']) && validText(d.title,100) && d.at is timestamp && (!('radius' in d) || (d.radius is number && d.radius>=10 && d.radius<=1000)) && (!('classId' in d) || d.classId==c) && (!('classTitle' in d) || validText(d.classTitle,100)) && (!('qrRequired' in d) || d.qrRequired is bool) && d.status in ['terjadwal','terbuka','ditutup','diarsipkan'];}
+    function validSession(d){return d.keys().hasOnly(['title','at','status','labId','radius','classId','classTitle','qrRequired']) && validText(d.title,100) && d.at is timestamp && (!('classId' in d) || d.classId==c) && (!('classTitle' in d) || validText(d.classTitle,100)) && (!('qrRequired' in d) || d.qrRequired is bool) && d.status in ['terjadwal','terbuka','ditutup','diarsipkan'];}
+    function validStatusTransition(){return request.resource.data.status==resource.data.status || request.resource.data.status=='diarsipkan' || (resource.data.status=='terjadwal' && request.resource.data.status=='terbuka') || (resource.data.status=='terbuka' && request.resource.data.status=='ditutup');}
     allow read: if sessionAdmin() || member();
     function labValid(d){return d.labId is string && exists(/databases/$(db)/documents/labs/$(d.labId)) && !get(/databases/$(db)/documents/labs/$(d.labId)).data.archived;}
     function placeValid(d){return ('labId' in d && labValid(d)) || (!('labId' in d) && 'latitude' in cls());}
     function future(d){return d.at >= (request.time + duration.value(7,'h')).date() - duration.value(7,'h');}
-    allow create: if sessionAdmin() && validSession(request.resource.data) && !('qrRequired' in request.resource.data) && placeValid(request.resource.data) && future(request.resource.data) && request.resource.data.status=='terjadwal';
-    allow update: if sessionAdmin() && validSession(request.resource.data) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['qrRequired']) && (request.resource.data.at==resource.data.at || future(request.resource.data)) && (request.resource.data.status=='diarsipkan' || placeValid(request.resource.data));
+    allow create: if sessionAdmin() && validSession(request.resource.data) && !('radius' in request.resource.data) && !('qrRequired' in request.resource.data) && placeValid(request.resource.data) && future(request.resource.data) && request.resource.data.status=='terjadwal';
+    allow update: if sessionAdmin() && validSession(request.resource.data) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['qrRequired','radius']) && validStatusTransition() && (request.resource.data.at==resource.data.at || future(request.resource.data)) && (request.resource.data.status=='diarsipkan' || placeValid(request.resource.data));
     match /records/{u}{
      allow read: if sessionAdmin() || (member() && u==uid());
      function base(d){return member() && u==uid() && d.created==request.time && d.name==get(/databases/$(db)/documents/profiles/$(u)).data.name;}
@@ -67,6 +68,11 @@ service cloud.firestore {
      allow update: if sessionAdmin() && resource.data.kind=='izin' && resource.data.decision=='menunggu' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['decision','reviewer','reviewed']) && request.resource.data.decision in ['diterima','ditolak'] && request.resource.data.reviewer==uid() && request.resource.data.reviewed==request.time;
     }
    }
+  }
+  // Direktori laboratorium publik (hanya ditulis backend).
+  match /labDirectory/{c}{
+   allow read: if signed();
+   allow write: if false;
   }
   // Tagihan denda dan transaksi Tripay hanya ditulis backend.
   match /fines/{id}{

@@ -62,7 +62,7 @@ if (process.env.TEST_LOCAL_BACKEND === "1") {
     localServer.stderr.on("data", (b) => process.stderr.write(b));
   });
 }
-async function client(name, staff = false) {
+async function client(name, role = "praktikan") {
   const app = initializeApp(
     { projectId: "demo-sprint3", apiKey: "fake", appId: "demo" },
     name,
@@ -79,9 +79,12 @@ async function client(name, staff = false) {
       "Praktikum123",
     )
   ).user;
-  if (staff) {
+  if (role === true || role === "aslab") {
     // Sprint 4: pembuat lab & pengelola distribusi adalah Aslab.
     await adminAuth().setCustomUserClaims(u.uid, { aslab: true });
+    await u.getIdToken(true);
+  } else if (role === "asprak") {
+    await adminAuth().setCustomUserClaims(u.uid, { asisten: true });
     await u.getIdToken(true);
   }
   const db = getFirestore(app);
@@ -135,7 +138,8 @@ async function waitFor(ref, predicate) {
   });
 }
 try {
-  const a = await client("assistant", true),
+  const a = await client("assistant", "aslab"),
+    ap = await client("asprak", "asprak"),
     p = await client("student"),
     q = await client("outsider");
   const lab = {
@@ -153,7 +157,11 @@ try {
     members: [],
     archived: false,
   });
-  await updateDoc(doc(a.db, "classes/c"), { members: [p.u.uid] });
+  await a.call("updateRoster", {
+    action: "addMember",
+    classId: "c",
+    uid: p.u.uid,
+  });
   const s = "classes/c/sessions/s";
   await setDoc(doc(a.db, s), {
     title: "Praktikum test",
@@ -298,8 +306,98 @@ try {
   assert.equal(qrRecord.qrVerified, true);
   await assert.rejects(p.attend(qrPayload({ qrToken })), /sudah tercatat/);
 
+  // Uji updateRoster (peran, 1 lab per mata kuliah, pindah praktikan & asprak, batch).
+  await setDoc(doc(a.db, "classes/c1"), {
+    title: "Lab Mobile A",
+    course: "Mobile",
+    owner: a.u.uid,
+    latitude: -7,
+    longitude: 110,
+    radius: 100,
+    members: [],
+    aspraks: [],
+    archived: false,
+  });
+  await setDoc(doc(a.db, "classes/c2"), {
+    title: "Lab Mobile B",
+    course: "Mobile",
+    owner: a.u.uid,
+    latitude: -7,
+    longitude: 110,
+    radius: 100,
+    members: [],
+    aspraks: [],
+    archived: false,
+  });
+  await assert.rejects(
+    p.call("updateRoster", { action: "addMember", classId: "c1", uid: p.u.uid }),
+    /Hanya Aslab/,
+  );
+  await assert.rejects(
+    ap.call("updateRoster", { action: "addMember", classId: "c1", uid: p.u.uid }),
+    /Hanya Aslab/,
+  );
+  await assert.rejects(
+    a.call("updateRoster", { action: "addMember", classId: "c1", uid: ap.u.uid }),
+    /Asprak\/Aslab/,
+  );
+  await assert.rejects(
+    a.call("updateRoster", { action: "addAsprak", classId: "c1", uid: p.u.uid }),
+    /Asprak/,
+  );
+  await a.call("updateRoster", { action: "addMember", classId: "c1", uid: p.u.uid });
+  await assert.rejects(
+    a.call("updateRoster", { action: "addMember", classId: "c2", uid: p.u.uid }),
+    /satu laboratorium per mata kuliah/,
+  );
+  await a.call("updateRoster", {
+    action: "moveMember",
+    fromClassId: "c1",
+    toClassId: "c2",
+    uid: p.u.uid,
+  });
+  assert.deepEqual((await getDoc(doc(a.db, "classes/c1"))).data().members, []);
+  assert.deepEqual((await getDoc(doc(a.db, "classes/c2"))).data().members, [
+    p.u.uid,
+  ]);
+  await a.call("updateRoster", { action: "addAsprak", classId: "c1", uid: ap.u.uid });
+  await a.call("updateRoster", {
+    action: "moveAsprak",
+    fromClassId: "c1",
+    toClassId: "c2",
+    uid: ap.u.uid,
+  });
+  assert.deepEqual((await getDoc(doc(a.db, "classes/c1"))).data().aspraks, []);
+  assert.deepEqual((await getDoc(doc(a.db, "classes/c2"))).data().aspraks, [
+    ap.u.uid,
+  ]);
+  await a.call("updateRoster", { action: "removeMember", classId: "c2", uid: p.u.uid });
+  await a.call("updateRoster", { action: "removeAsprak", classId: "c2", uid: ap.u.uid });
+  await a.call("updateRoster", {
+    action: "batch",
+    items: [
+      { action: "addMember", classId: "c1", uid: p.u.uid },
+      { action: "addAsprak", classId: "c1", uid: ap.u.uid },
+    ],
+  });
+  assert.deepEqual((await getDoc(doc(a.db, "classes/c1"))).data().members, [
+    p.u.uid,
+  ]);
+  assert.deepEqual((await getDoc(doc(a.db, "classes/c1"))).data().aspraks, [
+    ap.u.uid,
+  ]);
+  await waitFor(
+    doc(p.db, "labDirectory/c1"),
+    (snap) => snap.exists() && snap.data().title === "Lab Mobile A",
+  );
+  await waitFor(
+    doc(p.db, "labDirectory/c"),
+    (snap) =>
+      snap.exists() && snap.data().currentSession?.title === "Praktikum QR",
+  );
+
   console.log(
-    "LULUS: callable geofence, login emulator, lokasi ditolak, presensi konkuren tunggal, QR Code + lokasi, AI gagal tanpa keputusan otomatis, event notifikasi buka/jadwal/izin.",
+    "LULUS: callable geofence, login emulator, lokasi ditolak, presensi konkuren tunggal, QR Code + lokasi, updateRoster, labDirectory, AI gagal tanpa keputusan otomatis, event notifikasi buka/jadwal/izin.",
   );
 } finally {
   localServer?.kill("SIGTERM");
