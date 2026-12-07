@@ -319,7 +319,8 @@ function act(fn) {
       await fn();
     } catch (e) {
       const codes = {
-        "auth/invalid-credential": "Email atau kata sandi salah.",
+        "auth/invalid-credential":
+          "Email atau kata sandi salah. Jika akunmu dibuat lewat Google, masuk dengan tombol Google lalu atur kata sandi di bagian Akun.",
         "auth/email-already-in-use": "Email sudah terdaftar.",
         "permission-denied": "Akses ditolak atau status data sudah berubah.",
         "auth/network-request-failed": "Gagal terhubung. Periksa koneksi.",

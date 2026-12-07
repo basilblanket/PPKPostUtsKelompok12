@@ -10,3 +10,6 @@ dist/
 .DS_Store
 .secret.local
 !.env.server.example
+*.zip
+*adminsdk*.json
+serviceAccount*.json

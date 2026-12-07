@@ -32,6 +32,14 @@ try {
     r = s + "/records/";
   await setDoc(doc(p, "profiles/p"), { name: "Putri" });
   await setDoc(doc(q, "profiles/q"), { name: "Raka" });
+  await updateDoc(doc(p, "profiles/p"), { name: "Putri Baru" });
+  await assertFails(updateDoc(doc(q, "profiles/p"), { name: "Diubah Raka" }));
+  await assertFails(updateDoc(doc(p, "profiles/p"), { name: "" }));
+  await assertFails(updateDoc(doc(p, "profiles/p"), { name: "   " }));
+  await assertFails(
+    updateDoc(doc(p, "profiles/p"), { name: "Putri", role: "aslab" }),
+  );
+  await updateDoc(doc(p, "profiles/p"), { name: "Putri" });
   // Sprint 4: laboratorium dibuat & didistribusikan oleh Aslab; asprak (a)
   // hanya mengelola sesi.
   const cls = {

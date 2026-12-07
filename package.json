@@ -9,6 +9,7 @@
     "demo": "node scripts/demo.cjs",
     "test:integration": "node scripts/prepare-emulator.cjs && firebase emulators:exec --config firebase.integration.json --project demo-sprint3 --only auth,firestore,functions \"node tests/sprint3.mjs\"",
     "test:domain": "node --test tests/domain.cjs",
+    "test:password": "node --test tests/password.test.mjs",
     "backend": "node functions/local.cjs",
     "test:backend": "firebase emulators:exec --config firebase.integration.json --project demo-sprint3 --only auth,firestore \"TEST_LOCAL_BACKEND=1 node tests/sprint3.mjs\""
   },

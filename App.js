@@ -56,6 +56,7 @@ import {
 } from "./src/Sprint4";
 import LocalDemo from "./src/LocalDemo";
 import QrPanel from "./src/QrPanel";
+import AccountSettings from "./src/AccountSettings";
 import { disablePush } from "./src/notifications";
 import { callBackend } from "./src/backend";
 
@@ -253,6 +254,9 @@ function Account({ u }) {
         />
       </View>
       {error ? <Text>{error}</Text> : null}
+      {u.email && profile.data ? (
+        <AccountSettings u={u} name={profile.data.name} />
+      ) : null}
       <Live v={profile}>
         {profile.data ? (
           role !== null && <Home u={u} role={role} name={profile.data.name} />
@@ -966,11 +970,13 @@ export default function App() {
             Mode emulator lokal — data ini terpisah dari Firebase online.
           </Note>
         )}
-        <Btn
-          tone="quiet"
-          title={localDemo ? "Kembali ke Firebase" : "Demo lokal Sprint 1"}
-          onPress={() => Demo(!localDemo)}
-        />
+        {(process.env.EXPO_PUBLIC_SHOW_SPRINT1 === "1" || localDemo) && (
+          <Btn
+            tone="quiet"
+            title={localDemo ? "Kembali ke Firebase" : "Demo lokal Sprint 1"}
+            onPress={() => Demo(!localDemo)}
+          />
+        )}
         {localDemo ? (
           <LocalDemo back={() => Demo(false)} />
         ) : !configured ? (

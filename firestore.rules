@@ -28,6 +28,7 @@ service cloud.firestore {
    // Profil hanya berisi nama; Asprak/Aslab perlu membaca nama peserta.
    allow read: if signed() && (uid()==u || staff() || aslab());
    allow create: if signed() && uid()==u && request.resource.data.keys().hasOnly(['name']) && validText(request.resource.data.name,80);
+   allow update: if signed() && uid()==u && request.resource.data.keys().hasOnly(['name']) && validText(request.resource.data.name,80);
   }
   // classes = laboratorium praktikum (Sprint 4): dimiliki Aslab, berisi
   // praktikan (members), asprak (aspraks), lokasi/radius, toleransi & denda.
