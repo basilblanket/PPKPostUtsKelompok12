@@ -152,8 +152,16 @@ exports.sendNotification = onDocumentCreated(
           }
         }
         accepted++;
+        console.log(
+          `Push diterima layanan (perangkat ${device.id.slice(0, 8)}, ${d.platform}, didaftarkan ${d.updated?.toDate?.().toISOString?.() || "?"})`,
+        );
       } catch (e) {
         failed++;
+        console.error(
+          `Push gagal (perangkat ${device.id.slice(0, 8)}, ${d.platform}, didaftarkan ${d.updated?.toDate?.().toISOString?.() || "?"}):`,
+          e.statusCode || "",
+          String(e.body || e.message).slice(0, 200),
+        );
         if (e.statusCode === 404 || e.statusCode === 410)
           await device.ref.delete();
       }
